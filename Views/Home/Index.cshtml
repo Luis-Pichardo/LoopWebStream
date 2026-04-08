@@ -1,0 +1,286 @@
+﻿@model List<LoopWebStream.Models.PlatformStatus>
+@using LoopWebStream.Models
+
+@{
+    ViewData["Title"] = "Panel de Streaming";
+}
+
+<! -- Styles and layout for a dark bluish theme -->
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+    body {
+        background: linear-gradient(180deg,#071029 0%, #0b2540 100%);
+        color: #e6eef6;
+        min-height: 100vh;
+    }
+    .card-dark {
+        background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.02));
+        border: 1px solid rgba(255,255,255,0.04);
+        color: #e6eef6;
+    }
+    .accent {
+        color: #7ad7ff;
+    }
+    .metric-card {
+        background: rgba(255,255,255,0.02);
+        border: 1px solid rgba(255,255,255,0.03);
+    }
+    .btn-end {
+        background: linear-gradient(90deg,#ff6b6b,#ff4d4d);
+        color: white;
+        border: none;
+    }
+    .btn-secondary-custom {
+        background: rgba(255,255,255,0.03);
+        border: 1px solid rgba(255,255,255,0.06);
+        color: #cfefff;
+    }
+    .badge-live { background: linear-gradient(90deg,#ff7a59,#ffb86b); color: #08101a; }
+
+    /* Make muted text and list items visible on dark background */
+    .text-muted { color: rgba(255,255,255,0.65) !important; }
+    .list-group-item { color: #e6eef6 !important; background: transparent !important; border: none !important; }
+</style>
+
+<div class="container py-5">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h1 class="h3 mb-0"><span class="accent">Loop</span> WebStream</h1>
+            <small class="text-muted">Panel de control · Transmisiones en vivo</small>
+        </div>
+        <div>
+            <a class="btn btn-secondary-custom btn-sm" href="/Videos">Administrar Videos</a>
+            <a class="btn btn-secondary-custom btn-sm ms-2" href="/Stream/Monitor">Monitor</a>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-8">
+            <div class="card card-dark shadow-sm p-3">
+                <div class="row g-3">
+                    <div class="col-md-7">
+                        @{ var current = ViewBag.CurrentStream as CurrentStream; }
+                        @if (current != null && current.IsStreaming)
+                        {
+                            <div class="position-relative">
+                                <video id="livePreview" class="w-100 rounded" controls autoplay muted loop style="background:#000; max-height:420px; object-fit:cover;">
+                                    <source src="@current.VideoPath" type="video/mp4" />
+                                </video>
+                                <span class="badge badge-live position-absolute" style="top:12px; left:12px; padding:.5rem .75rem;">EN VIVO</span>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="d-flex align-items-center justify-content-center" style="height:320px; background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.005)); border-radius:.5rem;">
+                                <div class="text-center">
+                                    <h4 class="mb-2">No hay transmisión activa</h4>
+                                    <p class="text-muted">Activa un video desde la sección de Videos y luego inicia la transmisión.</p>
+                                    <a class="btn btn-outline-light" href="/Videos">Ir a Videos</a>
+                                </div>
+                            </div>
+                        }
+                    </div>
+
+                    <div class="col-md-5">
+                        <div class="d-flex flex-column h-100 justify-content-between">
+                            <div>
+                                <h4 id="streamTitle">@current?.Title ?? "-"</h4>
+                                <p id="streamDescription" class="small text-muted">@current?.Description ?? "-"</p>
+
+                                <div class="mb-3">
+                                    <div class="small text-muted">Etiquetas</div>
+                                    <div>
+                                        @if (current?.Tags != null && current.Tags.Any())
+                                        {
+                                            foreach (var t in current.Tags)
+                                            {
+                                                <span class="badge bg-secondary me-1">@t</span>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">-</span>
+                                        }
+                                    </div>
+                                </div>
+
+                                <div class="d-flex gap-2 mb-3">
+                                    <div class="metric-card p-2 text-center rounded w-50">
+                                        <div class="small text-muted">Viewers</div>
+                                        <div id="streamViewers" class="h5">-</div>
+                                    </div>
+                                    <div class="metric-card p-2 text-center rounded w-50">
+                                        <div class="small text-muted">Duración</div>
+                                        <div id="streamElapsed" class="h5">00:00:00</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="mt-2">
+                                @if (current != null && current.IsStreaming)
+                                {
+                                    <form id="endStreamForm" asp-controller="Stream" asp-action="Stop" method="post" onsubmit="return confirm('¿Terminar la transmisión?')">
+                                        <input type="hidden" name="name" value="@current.Platform" />
+                                        <button type="submit" class="btn btn-end w-100 py-2">🚫 Terminar transmisión</button>
+                                    </form>
+                                }
+
+                                <button id="showLogsBtnSmall" class="btn btn-secondary-custom w-100 mt-2">Ver logs FFmpeg</button>
+                                <div id="ffmpegLogsSmall" style="white-space:pre-wrap; max-height:220px; overflow:auto; display:none; margin-top:8px; background:#041020; color:#bfefff; padding:10px; border-radius:6px;"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <hr class="my-3" />
+
+                <div class="row">
+                    <div class="col-md-4">
+                        <div class="card metric-card p-3">
+                            <div class="small text-muted">Total Views</div>
+                            <div id="metricViews" class="h5 text-muted">-</div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card metric-card p-3">
+                            <div class="small text-muted">Concurrent Viewers</div>
+                            <div id="metricConcurrent" class="h5 text-muted">-</div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card metric-card p-3">
+                            <div class="small text-muted">Likes</div>
+                            <div id="metricLikes" class="h5 text-muted">-</div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <div class="card card-dark shadow-sm mt-4 p-3">
+                <h5 class="mb-3">Actividad reciente</h5>
+                <canvas id="viewsChart" height="100"></canvas>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <div class="card card-dark shadow-sm p-3 mb-3">
+                <h5>Plataformas</h5>
+                <hr />
+                @foreach (var platform in Model)
+                {
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <div>
+                            <strong>@platform.Name</strong>
+                            <div><small class="text-muted">@(platform.IsConnected ? "Conectada" : "No conectada")</small></div>
+                        </div>
+                        <div>
+                            @if (platform.IsStreaming)
+                            {
+                                <span class="badge badge-live">En vivo</span>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+    // Poll state and update UI
+    (function pollState() {
+        fetch('/Stream/State')
+            .then(r => r.json())
+            .then(s => {
+                try {
+                    if (s && s.isStreaming) {
+                        const fmt = secs => {
+                            const h = Math.floor(secs/3600).toString().padStart(2,'0');
+                            const m = Math.floor((secs%3600)/60).toString().padStart(2,'0');
+                            const sec = Math.floor(secs%60).toString().padStart(2,'0');
+                            return `${h}:${m}:${sec}`;
+                        };
+
+                        const viewers = s.viewers ?? (s.metrics && (s.metrics.concurrentViewers || s.metrics.concurrentviewers || s.metrics.ConcurrentViewers));
+                        const viewCount = s.metrics && (s.metrics.viewCount || s.metrics.ViewCount);
+                        const likes = s.metrics && (s.metrics.likeCount || s.metrics.LikeCount);
+
+                        document.getElementById('streamViewers').textContent = viewers ?? '-';
+                        document.getElementById('streamElapsed').textContent = fmt(s.elapsedSeconds || 0);
+                        document.getElementById('streamTitle').textContent = s.title || '';
+                        document.getElementById('streamDescription').textContent = s.description || '';
+
+                        document.getElementById('metricViews').textContent = viewCount ?? '-';
+                        document.getElementById('metricConcurrent').textContent = viewers ?? '-';
+                        document.getElementById('metricLikes').textContent = likes ?? '-';
+
+                        // ffmpeg logs
+                        const fferr = s.ffmpegError || '';
+                        const btn = document.getElementById('showLogsBtnSmall');
+                        const logs = document.getElementById('ffmpegLogsSmall');
+                        if (fferr && fferr.length > 0) { btn.style.display = 'block'; btn.onclick = () => { logs.style.display = logs.style.display === 'none' ? 'block' : 'none'; logs.textContent = fferr; }; }
+                        else { if (btn) btn.style.display = 'none'; }
+
+                        // update preview src if changed
+                        const preview = document.getElementById('livePreview');
+                        if (preview && s.videoPath && preview.querySelector('source') && preview.querySelector('source').getAttribute('src') !== s.videoPath) {
+                            preview.querySelector('source').setAttribute('src', s.videoPath);
+                            preview.load();
+                        }
+
+                        // update small live badge if needed
+                        const liveBadge = document.querySelector('.badge-live');
+                        if (!liveBadge && s.isStreaming) {
+                            // nothing to do — badge rendered server-side when streaming
+                        }
+
+                        // push point to chart (if exists)
+                        if (window.viewsChart && typeof window.viewsChart.pushPoint === 'function') {
+                            window.viewsChart.pushPoint(viewers || 0);
+                        }
+                    }
+                } catch (e) { console.error(e); }
+            })
+            .catch(()=>{})
+            .finally(()=> setTimeout(pollState, 3000));
+    })();
+
+    // simple chart implementation with pushPoint
+    (function initChart() {
+        const ctx = document.getElementById('viewsChart');
+        if (!ctx) return;
+        const chart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: Array.from({length:20}, (_,i) => ''),
+                datasets: [{ label: 'Viewers', data: Array(20).fill(0), borderColor: '#4fd1c5', backgroundColor: 'rgba(79,209,197,0.15)', tension: 0.3 }]
+            },
+            options: { responsive: true, plugins: { legend: { display: false } }, scales: { x: { display:false } } }
+        });
+
+        window.viewsChart = {
+            chart,
+            pushPoint: function(val) {
+                const ds = chart.data.datasets[0].data;
+                ds.push(val);
+                if (ds.length > 20) ds.shift();
+                chart.update('none');
+            }
+        };
+    })();
+
+    // logs toggle for main view
+    document.addEventListener('DOMContentLoaded', function(){
+        const btn = document.getElementById('showLogsBtn');
+        const logs = document.getElementById('ffmpegLogs');
+        if (btn) btn.addEventListener('click', () => { if (logs) logs.style.display = logs.style.display === 'none' ? 'block' : 'none'; });
+        const btnSmall = document.getElementById('showLogsBtnSmall');
+        const logsSmall = document.getElementById('ffmpegLogsSmall');
+        if (btnSmall) btnSmall.addEventListener('click', () => { if (logsSmall) logsSmall.style.display = logsSmall.style.display === 'none' ? 'block' : 'none'; });
+    });
+</script>
+}

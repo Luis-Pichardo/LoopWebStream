@@ -1,0 +1,348 @@
+@{
+    ViewData["Title"] = "Registro";
+    Layout = null;
+    bool formVisible = ViewBag.FormVisible == true;
+}
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Registro — LoopWebStream</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet" />
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            background: linear-gradient(180deg, #071029 0%, #0b2540 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #e6eef6;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+        }
+        .auth-card {
+            background: rgba(255,255,255,0.04);
+            border: 1px solid rgba(255,255,255,0.08);
+            border-radius: 16px;
+            backdrop-filter: blur(12px);
+            padding: 2.5rem 2rem;
+            width: 100%;
+            max-width: 480px;
+        }
+        .brand { color: #7ad7ff; font-weight: 700; font-size: 1.4rem; }
+        .brand span { color: #e6eef6; }
+        .form-control {
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.12);
+            color: #e6eef6;
+            border-radius: 8px;
+            padding: 0.6rem 0.9rem;
+        }
+        .form-control:focus {
+            background: rgba(255,255,255,0.08);
+            border-color: #7ad7ff;
+            color: #e6eef6;
+            box-shadow: 0 0 0 3px rgba(122,215,255,0.15);
+        }
+        .form-control::placeholder { color: rgba(255,255,255,0.35); }
+        .form-label { color: rgba(255,255,255,0.75); font-size: 0.85rem; margin-bottom: 0.3rem; }
+        .btn-primary-custom {
+            background: linear-gradient(90deg, #1e7bbf, #3aaad4);
+            border: none;
+            border-radius: 8px;
+            color: white;
+            font-weight: 600;
+            padding: 0.65rem 1.2rem;
+            width: 100%;
+            transition: opacity 0.2s;
+        }
+        .btn-primary-custom:hover { opacity: 0.88; }
+        .divider { border-color: rgba(255,255,255,0.1); }
+        .link-accent { color: #7ad7ff; text-decoration: none; }
+        .link-accent:hover { color: #a8e8ff; text-decoration: underline; }
+        .alert-custom {
+            background: rgba(255, 80, 80, 0.12);
+            border: 1px solid rgba(255, 80, 80, 0.3);
+            color: #ffb3b3;
+            border-radius: 8px;
+            padding: 0.65rem 0.9rem;
+            font-size: 0.875rem;
+        }
+        .input-group-text {
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.12);
+            color: rgba(255,255,255,0.5);
+        }
+
+        /* ── Modal de autorización ── */
+        .modal-dark .modal-content {
+            background: #0d1e35;
+            border: 1px solid rgba(255,255,255,0.12);
+            color: #e6eef6;
+            border-radius: 14px;
+        }
+        .modal-dark .modal-header {
+            border-bottom: 1px solid rgba(255,255,255,0.08);
+        }
+        .modal-dark .modal-footer {
+            border-top: 1px solid rgba(255,255,255,0.08);
+        }
+        .modal-dark .modal-title { color: #7ad7ff; font-weight: 700; }
+        .modal-dark .modal-body p { color: rgba(255,255,255,0.65); font-size: 0.9rem; }
+        .modal-error {
+            background: rgba(255,80,80,0.12);
+            border: 1px solid rgba(255,80,80,0.3);
+            color: #ffb3b3;
+            border-radius: 8px;
+            padding: 0.55rem 0.8rem;
+            font-size: 0.85rem;
+            display: none;
+        }
+        .btn-modal-confirm {
+            background: linear-gradient(90deg, #1e7bbf, #3aaad4);
+            border: none;
+            color: white;
+            font-weight: 600;
+            border-radius: 8px;
+            padding: 0.55rem 1.4rem;
+        }
+        .btn-modal-cancel {
+            background: rgba(255,255,255,0.06);
+            border: 1px solid rgba(255,255,255,0.1);
+            color: #e6eef6;
+            border-radius: 8px;
+            padding: 0.55rem 1.2rem;
+        }
+        .shield-icon {
+            font-size: 2.5rem;
+            color: #7ad7ff;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- ══════════════════════════════════
+         MODAL DE AUTORIZACIÓN
+    ══════════════════════════════════ -->
+    <div class="modal fade modal-dark" id="authModal" tabindex="-1"
+         data-bs-backdrop="static" data-bs-keyboard="false" aria-labelledby="authModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-shield-lock shield-icon"></i>
+                        <h5 class="modal-title mb-0" id="authModalLabel">Autorización</h5>
+                    </div>
+                </div>
+                <div class="modal-body py-4">
+                    <p class="mb-3">
+                        Inserta la contraseña para poder acceder al registro.
+                    </p>
+                    <div class="input-group">
+                        <span class="input-group-text"><i class="bi bi-key"></i></span>
+                        <input type="password" id="devPassword" class="form-control"
+                               placeholder="Contraseña de acceso" />
+                        <button type="button" class="input-group-text" onclick="toggleDevPwd()" style="cursor:pointer;">
+                            <i class="bi bi-eye" id="devEyeIcon"></i>
+                        </button>
+                    </div>
+                    <div class="modal-error mt-2" id="authError"></div>
+                </div>
+                <div class="modal-footer d-flex justify-content-end gap-2">
+                    <a href="/Account/Login" class="btn-modal-cancel btn">Cancelar</a>
+                    <button type="button" class="btn-modal-confirm btn" onclick="validateDevPassword()">
+                        <i class="bi bi-unlock me-1"></i> Acceder
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ══════════════════════════════════
+         FORMULARIO DE REGISTRO
+    ══════════════════════════════════ -->
+    <div class="auth-card shadow-lg" id="registerCard" style="display:@(formVisible ? "block" : "none")">
+        <div class="text-center mb-4">
+            <div class="brand mb-1">Loop<span>WebStream</span></div>
+            <p class="small mb-0" style="color:rgba(255,255,255,0.45)">Crea tu cuenta</p>
+        </div>
+
+        <!-- Error del servidor -->
+        @if (ViewBag.Error is string error)
+        {
+            <div class="alert-custom mb-3">
+                <i class="bi bi-exclamation-circle me-1"></i> @error
+            </div>
+        }
+
+        <form method="post" asp-action="Register" asp-controller="Account">
+            @Html.AntiForgeryToken()
+
+            <div class="row g-3 mb-2">
+                <div class="col-6">
+                    <label class="form-label">Nombre</label>
+                    <input type="text" name="firstName" class="form-control"
+                           placeholder="Luis" required value="@(ViewBag.FirstName ?? string.Empty)" />
+                </div>
+                <div class="col-6">
+                    <label class="form-label">Apellido</label>
+                    <input type="text" name="lastName" class="form-control"
+                           placeholder="García" required value="@(ViewBag.LastName ?? string.Empty)" />
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Nombre de Usuario</label>
+                <div class="input-group">
+                    <span class="input-group-text"><i class="bi bi-at"></i></span>
+                    <input type="text" name="username" class="form-control"
+                           placeholder="luis_garcia" required value="@(ViewBag.Username ?? string.Empty)" />
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Correo Electrónico</label>
+                <div class="input-group">
+                    <span class="input-group-text"><i class="bi bi-envelope"></i></span>
+                    <input type="email" name="email" class="form-control"
+                           placeholder="correo@ejemplo.com" required value="@(ViewBag.Email ?? string.Empty)" />
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Contraseña</label>
+                <div class="input-group">
+                    <span class="input-group-text"><i class="bi bi-lock"></i></span>
+                    <input type="password" name="password" id="pwd1" class="form-control"
+                           placeholder="Mínimo 6 caracteres" required />
+                    <button type="button" class="input-group-text" onclick="togglePwd('pwd1','eye1')" style="cursor:pointer;">
+                        <i class="bi bi-eye" id="eye1"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div class="mb-4">
+                <label class="form-label">Confirmar Contraseña</label>
+                <div class="input-group">
+                    <span class="input-group-text"><i class="bi bi-lock-fill"></i></span>
+                    <input type="password" name="confirmPassword" id="pwd2" class="form-control"
+                           placeholder="Repite la contraseña" required />
+                    <button type="button" class="input-group-text" onclick="togglePwd('pwd2','eye2')" style="cursor:pointer;">
+                        <i class="bi bi-eye" id="eye2"></i>
+                    </button>
+                </div>
+                <div id="pwdMismatch" class="modal-error mt-1" style="display:none;">
+                    Las contraseñas no coinciden.
+                </div>
+            </div>
+
+            <button type="submit" class="btn-primary-custom mb-3" onclick="return checkPasswords()">
+                <i class="bi bi-person-plus me-2"></i>Crear Cuenta
+            </button>
+        </form>
+
+        <hr class="divider my-3" />
+        <p class="text-center small mb-0" style="color:rgba(255,255,255,0.45)">
+            ¿Ya tienes cuenta?
+            <a href="/Account/Login" class="link-accent ms-1">Inicia sesión</a>
+        </p>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // ── Token CSRF ──────────────────────────────────────────────
+        const antiForgeryToken = '@Html.AntiForgeryToken()'.match(/value="([^"]+)"/)?.[1] ?? '';
+
+        // ── Modal al cargar (solo si el formulario no está visible ya) ──
+        const formVisible = @(formVisible ? "true" : "false");
+        if (!formVisible) {
+            const authModal = new bootstrap.Modal(document.getElementById('authModal'));
+            authModal.show();
+
+            // Permitir confirmar con Enter
+            document.getElementById('devPassword').addEventListener('keydown', e => {
+                if (e.key === 'Enter') validateDevPassword();
+            });
+        }
+
+        // ── Validar contraseña de acceso (AJAX) ────────────────────
+        async function validateDevPassword() {
+            const password = document.getElementById('devPassword').value;
+            const errorEl  = document.getElementById('authError');
+
+            if (!password) {
+                showModalError('Por favor ingresa la contraseña.');
+                return;
+            }
+
+            try {
+                const res = await fetch('/Account/ValidateRegisterPassword', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'RequestVerificationToken': getAntiForgeryToken()
+                    },
+                    body: JSON.stringify({ password })
+                });
+
+                const data = await res.json();
+
+                if (data.success) {
+                    // Cerrar modal y mostrar formulario
+                    bootstrap.Modal.getInstance(document.getElementById('authModal')).hide();
+                    document.getElementById('registerCard').style.display = 'block';
+                } else {
+                    showModalError(data.message ?? 'Contraseña incorrecta.');
+                }
+            } catch (err) {
+                showModalError('Error al validar. Intenta de nuevo.');
+            }
+        }
+
+        function showModalError(msg) {
+            const el = document.getElementById('authError');
+            el.textContent = msg;
+            el.style.display = 'block';
+        }
+
+        function getAntiForgeryToken() {
+            return document.querySelector('input[name="__RequestVerificationToken"]')?.value ?? '';
+        }
+
+        // ── Toggle visibilidad de contraseña ───────────────────────
+        function toggleDevPwd() {
+            const field = document.getElementById('devPassword');
+            const icon  = document.getElementById('devEyeIcon');
+            field.type  = field.type === 'password' ? 'text' : 'password';
+            icon.classList.toggle('bi-eye');
+            icon.classList.toggle('bi-eye-slash');
+        }
+
+        function togglePwd(fieldId, iconId) {
+            const field = document.getElementById(fieldId);
+            const icon  = document.getElementById(iconId);
+            field.type  = field.type === 'password' ? 'text' : 'password';
+            icon.classList.toggle('bi-eye');
+            icon.classList.toggle('bi-eye-slash');
+        }
+
+        // ── Verificar contraseñas antes de enviar ──────────────────
+        function checkPasswords() {
+            const p1 = document.getElementById('pwd1').value;
+            const p2 = document.getElementById('pwd2').value;
+            const mismatch = document.getElementById('pwdMismatch');
+
+            if (p1 !== p2) {
+                mismatch.style.display = 'block';
+                return false;
+            }
+
+            mismatch.style.display = 'none';
+            return true;
+        }
+    </script>
+</body>
+</html>

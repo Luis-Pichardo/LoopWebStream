@@ -1,0 +1,33 @@
+﻿@model List<LoopWebStream.Models.PlatformStatus>
+
+<div class="container mt-4">
+    <h2>Monitoreo en Vivo</h2>
+
+    <div class="row">
+        @foreach (var platform in Model)
+        {
+            <div class="col-md-4">
+                <div class="card mb-3 shadow-sm">
+                    <div class="card-body text-center">
+                        <h4>@platform.Name</h4>
+
+                        @if (platform.IsStreaming)
+                        {
+                            <p>🎥 En vivo</p>
+                            <p>👁️ Viewers: @platform.Viewers</p>
+                            <p>⏱️ Tiempo: @platform.StreamingTime.ToString(@"hh\:mm\:ss")</p>
+                            <form asp-action="Stop" method="post">
+                                <input type="hidden" name="name" value="@platform.Name" />
+                                <button type="submit" class="btn btn-danger">Detener</button>
+                            </form>
+                        }
+                        else
+                        {
+                            <span class="badge bg-secondary">No transmitiendo</span>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+</div>

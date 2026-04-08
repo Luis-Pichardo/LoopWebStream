@@ -1,0 +1,49 @@
+{
+  "Videos": [
+    {
+      "Name": "Outro.mp4",
+      "Path": "/videos/Outro.mp4"
+    },
+    {
+      "Name": "Lofi raining.mp3",
+      "Path": "/videos/Lofi raining.mp3"
+    },
+    {
+      "Name": "Lofi Chill Done.mp4",
+      "Path": "/videos/Lofi Chill Done.mp4"
+    },
+    {
+      "Name": "Valorate Loop.mp4",
+      "Path": "/videos/Valorate Loop.mp4"
+    },
+    {
+      "Name": "decart-1760311375727.mp4",
+      "Path": "/videos/decart-1760311375727.mp4"
+    },
+    {
+      "Name": "Acetijo directo comprimido.mp4",
+      "Path": "/videos/Acetijo directo comprimido.mp4"
+    },
+    {
+      "Name": "loop mouse.mp4",
+      "Path": "/videos/loop mouse.mp4"
+    },
+    {
+      "Name": "algo raro.mp4",
+      "Path": "/videos/algo raro.mp4"
+    },
+    {
+      "Name": "adivinanza.mp4",
+      "Path": "/videos/adivinanza.mp4"
+    },
+    {
+      "Name": "Video.mp4",
+      "Path": "/videos/Video.mp4"
+    },
+    {
+      "Name": "Horror perro persona.mp4",
+      "Path": "/videos/Horror perro persona.mp4"
+    }
+  ],
+  "Active": "loop mouse.mp4"
+}

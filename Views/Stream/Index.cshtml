@@ -1,0 +1,99 @@
+﻿@model List<LoopWebStream.Models.PlatformStatus>
+
+<div class="container mt-4">
+    <h2>Configurar Streaming</h2>
+
+    <p><strong>Video activo:</strong> @ViewBag.ActiveVideo</p>
+
+    @{ var active = ViewBag.ActiveVideo as string; }
+    @if (!string.IsNullOrEmpty(active))
+    {
+        <div class="mb-3">
+            <video id="activePreview" class="w-100" controls muted loop>
+                <source src="/videos/@active" type="video/mp4" />
+                Tu navegador no soporta el elemento de video.
+            </video>
+        </div>
+    }
+
+    <div class="row">
+        @foreach (var platform in Model)
+        {
+            <div class="col-md-4">
+                <div class="card mb-3 shadow-sm">
+                    <div class="card-body text-center">
+                        <h4>@platform.Name</h4>
+
+                        @if (!platform.IsConnected)
+                        {
+                            <span class="badge bg-danger">No conectada</span>
+                        }
+                        else if (!platform.IsStreaming)
+                        {
+                            <form asp-action="Start" method="post">
+                                <input type="hidden" name="name" value="@platform.Name" />
+                                <button type="submit" class="btn btn-success">Iniciar Streaming</button>
+                            </form>
+                        }
+                        else
+                        {
+                            var elapsed = platform.StreamingSince.HasValue ? DateTime.UtcNow - platform.StreamingSince.Value : TimeSpan.Zero;
+                            <span class="badge bg-success">Transmitiendo</span>
+                            <p class="mt-2">⏱️ <span class="platformElapsed" data-name="@platform.Name">@elapsed.ToString(@"hh\:mm\:ss")</span></p>
+                            <p>👁️ <span class="platformViewers" data-name="@platform.Name">@platform.Viewers</span></p>
+                            <button id="showLogsBtn" class="btn btn-secondary">Ver logs FFmpeg</button>
+                            <div id="ffmpegLogs" style="white-space:pre-wrap; max-height:300px; overflow:auto; display:none; margin-top:8px; background:#111; color:#e6e6e6; padding:8px; border-radius:4px;"></div>
+                            <form asp-action="Stop" method="post" class="mt-2">
+                                <input type="hidden" name="name" value="@platform.Name" />
+                                <button type="submit" class="btn btn-danger">Detener</button>
+                            </form>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@section Scripts {
+<script>
+    (function pollState() {
+        fetch('/Stream/State')
+            .then(r => r.json())
+            .then(s => {
+                if (s) {
+                    const fmt = secs => {
+                        const h = Math.floor(secs/3600).toString().padStart(2,'0');
+                        const m = Math.floor((secs%3600)/60).toString().padStart(2,'0');
+                        const sec = Math.floor(secs%60).toString().padStart(2,'0');
+                        return `${h}:${m}:${sec}`;
+                    };
+
+                    // update preview
+                    const pv = document.getElementById('activePreview');
+                    if (pv && s.videoPath && pv.querySelector('source') && pv.querySelector('source').getAttribute('src') !== s.videoPath) {
+                        pv.querySelector('source').setAttribute('src', s.videoPath);
+                        pv.load();
+                    }
+
+                    const elViewers = document.querySelector('.platformViewers[data-name="YouTube"]');
+                    if (elViewers) elViewers.textContent = (s.viewers != null) ? s.viewers : elViewers.textContent;
+                    const elElapsed = document.querySelector('.platformElapsed[data-name="YouTube"]');
+                    if (elElapsed) elElapsed.textContent = fmt(s.elapsedSeconds || 0);
+
+                    // ffmpeg logs toggle
+                    const btn = document.getElementById('showLogsBtn');
+                    const logs = document.getElementById('ffmpegLogs');
+                    if (s.ffmpegError && s.ffmpegError.length > 0) {
+                        btn.style.display = 'inline-block';
+                        btn.onclick = () => { logs.style.display = logs.style.display === 'none' ? 'block' : 'none'; logs.textContent = s.ffmpegError; };
+                    } else {
+                        if (btn) btn.style.display = 'none';
+                    }
+                }
+            })
+            .catch(()=>{})
+            .finally(()=> setTimeout(pollState, 3000));
+    })();
+</script>
+}

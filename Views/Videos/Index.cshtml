@@ -1,0 +1,49 @@
+﻿@model LoopWebStream.Models.VideoConfig
+
+@{
+    ViewData["Title"] = "Videos";
+}
+
+<div class="container mt-4">
+    <h2>Mis Videos</h2>
+
+    <form asp-action="Upload" method="post" enctype="multipart/form-data">
+        <div class="mb-3">
+            <input type="file" name="file" class="form-control" />
+        </div>
+        <button type="submit" class="btn btn-success">Subir Video</button>
+    </form>
+
+    <hr />
+
+    <h3>Lista de Videos</h3>
+    <ul class="list-group">
+        @foreach (var video in Model.Videos)
+        {
+            <li class="list-group-item d-flex justify-content-between align-items-center">
+                @video.Name
+                <div>
+                    <form asp-action="SetActive" method="post" style="display:inline">
+                        <input type="hidden" name="videoName" value="@video.Name" />
+                        <button type="submit" class="btn btn-outline-primary btn-sm">Activar</button>
+                    </form>
+                    @if (Model.Active == video.Name)
+                    {
+                        <span class="badge bg-success ms-2">Activo</span>
+                    }
+                </div>
+            </li>
+        }
+    </ul>
+
+    <hr />
+
+    @if (!string.IsNullOrEmpty(Model.Active))
+    {
+        <h3>Video Activo: @Model.Active</h3>
+        <a asp-action="StreamSetup" class="btn btn-danger">
+            🎥 Configurar & Transmitir a YouTube
+        </a>
+    }
+
+</div>

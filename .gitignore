@@ -1,0 +1,28 @@
+# IDE
+.vs/
+*.user
+*.suo
+
+# Build output
+bin/
+obj/
+
+# Archivos pesados — videos y binarios FFmpeg
+wwwroot/Videos/
+wwwroot/videos/
+ffmpeg/
+
+# Datos en tiempo de ejecución (tokens OAuth, estado del stream)
+wwwroot/data/
+
+# Base de datos de usuarios (se crea automáticamente al primer registro)
+registers.json
+
+# Configuración con credenciales sensibles (Google OAuth, etc.)
+appsettings.json
+
+# Logs
+*.log
+
+# Claude Code session
+.claude/

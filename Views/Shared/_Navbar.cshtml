@@ -1,0 +1,68 @@
+@using System.Security.Claims
+
+<nav class="navbar navbar-expand-lg navbar-dark" style="background: rgba(7,16,41,0.95); border-bottom: 1px solid rgba(255,255,255,0.07); backdrop-filter: blur(8px);">
+    <div class="container-fluid px-4">
+        <a class="navbar-brand fw-bold" asp-controller="Home" asp-action="Index"
+           style="color:#7ad7ff; letter-spacing:0.5px;">
+            Loop<span style="color:#e6eef6;">WebStream</span>
+        </a>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav"
+                aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="navbarNav">
+            <ul class="navbar-nav me-auto">
+                @if (User.Identity?.IsAuthenticated == true)
+                {
+                    <li class="nav-item">
+                        <a class="nav-link" asp-controller="Home" asp-action="Index">
+                            <i class="bi bi-house me-1"></i>Inicio
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" asp-controller="Videos" asp-action="Index">
+                            <i class="bi bi-collection-play me-1"></i>Videos
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" asp-controller="Stream" asp-action="Monitor">
+                            <i class="bi bi-broadcast me-1"></i>Monitor
+                        </a>
+                    </li>
+                }
+            </ul>
+
+            <ul class="navbar-nav ms-auto align-items-center">
+                @if (User.Identity?.IsAuthenticated == true)
+                {
+                    var firstName = User.FindFirst(ClaimTypes.GivenName)?.Value ?? string.Empty;
+                    var username  = User.FindFirst(ClaimTypes.Name)?.Value ?? "Usuario";
+
+                    <li class="nav-item me-2">
+                        <span class="navbar-text small" style="color:rgba(255,255,255,0.6);">
+                            <i class="bi bi-person-circle me-1" style="color:#7ad7ff;"></i>
+                            <span style="color:#e6eef6; font-weight:500;">@(string.IsNullOrEmpty(firstName) ? username : firstName)</span>
+                        </span>
+                    </li>
+                    <li class="nav-item">
+                        <form method="post" asp-action="Logout" asp-controller="Account" class="m-0">
+                            @Html.AntiForgeryToken()
+                            <button type="submit" class="btn btn-sm"
+                                    style="background:rgba(255,80,80,0.15); border:1px solid rgba(255,80,80,0.3); color:#ffb3b3; border-radius:7px; padding:0.3rem 0.8rem;">
+                                <i class="bi bi-box-arrow-right me-1"></i>Salir
+                            </button>
+                        </form>
+                    </li>
+                }
+                else
+                {
+                    <li class="nav-item">
+                        <a class="nav-link" asp-controller="Account" asp-action="Login">
+                            <i class="bi bi-box-arrow-in-right me-1"></i>Iniciar Sesión
+                        </a>
+                    </li>
+                }
+            </ul>
+        </div>
+    </div>
+</nav>
