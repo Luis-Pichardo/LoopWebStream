@@ -1,33 +1,341 @@
-﻿@model List<LoopWebStream.Models.PlatformStatus>
+@model List<LoopWebStream.Models.StreamSession>
+@inject LoopWebStream.Services.MultiStreamService MultiStream
 
-<div class="container mt-4">
-    <h2>Monitoreo en Vivo</h2>
+@{
+    ViewData["Title"] = "Monitor";
+    bool ytConnected = ViewBag.IsYouTubeConnected == true;
 
-    <div class="row">
-        @foreach (var platform in Model)
-        {
+    var active    = Model.Where(s => s.IsStreaming).ToList();
+    var pending   = Model.Where(s => s.IsPending).ToList();
+    var ended     = Model.Where(s => s.HasEnded).OrderByDescending(s => s.ActualStartTime).Take(5).ToList();
+}
+
+<style>
+    .monitor-card {
+        background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.02));
+        border: 1px solid rgba(255,255,255,0.06);
+        border-radius: 13px;
+        padding: 20px;
+        transition: border-color 0.2s;
+    }
+    .monitor-card.is-live {
+        border-color: rgba(34,197,94,0.25);
+        background: linear-gradient(180deg, rgba(34,197,94,0.04), rgba(16,185,129,0.02));
+    }
+    .monitor-card.is-pending {
+        border-color: rgba(99,102,241,0.25);
+        background: linear-gradient(180deg, rgba(99,102,241,0.04), rgba(79,70,229,0.02));
+    }
+
+    /* Platform connection card */
+    .platform-conn {
+        background: rgba(255,255,255,0.02);
+        border: 1px solid rgba(255,255,255,0.06);
+        border-radius: 12px;
+        padding: 16px 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+    }
+    .platform-conn.connected { border-color: rgba(34,197,94,0.2); }
+    .platform-conn.disconnected { border-color: rgba(239,68,68,0.15); }
+
+    .badge-live-m {
+        background: linear-gradient(90deg, #ff7a59, #ffb86b);
+        color: #08101a; font-size: 0.7rem;
+        padding: 0.25rem 0.6rem; border-radius: 5px; font-weight: 600;
+    }
+    .badge-pending-m {
+        background: rgba(99,102,241,0.18);
+        border: 1px solid rgba(99,102,241,0.3);
+        color: #a5b4fc; font-size: 0.7rem;
+        padding: 0.25rem 0.6rem; border-radius: 5px;
+    }
+    .badge-ended {
+        background: rgba(255,255,255,0.04);
+        border: 1px solid rgba(255,255,255,0.1);
+        color: rgba(255,255,255,0.35); font-size: 0.7rem;
+        padding: 0.25rem 0.6rem; border-radius: 5px;
+    }
+
+    .stat-box {
+        background: rgba(255,255,255,0.025);
+        border: 1px solid rgba(255,255,255,0.05);
+        border-radius: 8px; padding: 9px 13px;
+    }
+    .stat-label { font-size: 0.68rem; color: rgba(255,255,255,0.4); margin-bottom: 1px; }
+    .stat-value { font-size: 1rem; font-weight: 600; color: #e6eef6; }
+
+    .btn-stop-m {
+        background: rgba(255,80,80,0.1);
+        border: 1px solid rgba(255,80,80,0.22);
+        color: #ffb3b3; border-radius: 8px;
+        font-size: 0.8rem; padding: 0.35rem 0.9rem;
+        transition: all 0.2s; white-space: nowrap;
+    }
+    .btn-stop-m:hover { background: rgba(255,80,80,0.18); color: #ffd0d0; }
+
+    .btn-connect {
+        background: rgba(34,197,94,0.1);
+        border: 1px solid rgba(34,197,94,0.25);
+        color: #86efac; border-radius: 8px;
+        font-size: 0.82rem; padding: 0.35rem 1rem;
+        transition: all 0.2s; text-decoration: none;
+    }
+    .btn-connect:hover { background: rgba(34,197,94,0.18); color: #bbf7d0; }
+
+    .health-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+    .health-ok      { background: #22c55e; }
+    .health-warn    { background: #f59e0b; }
+    .health-offline { background: rgba(255,255,255,0.2); }
+
+    .section-title {
+        color: rgba(255,255,255,0.4);
+        font-size: 0.72rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        margin-bottom: 12px;
+    }
+    .empty-msg {
+        color: rgba(255,255,255,0.25);
+        font-size: 0.85rem;
+        padding: 16px 0;
+        text-align: center;
+    }
+</style>
+
+<div class="container py-5">
+    <div class="mb-4">
+        <h1 class="h3 mb-0"><span class="accent">Monitor</span></h1>
+        <small class="text-muted">Estado de conexiones y transmisiones activas</small>
+    </div>
+
+    <!-- Platform connections -->
+    <div class="mb-4">
+        <div class="section-title"><i class="bi bi-plug me-1"></i>Conexiones de plataforma</div>
+        <div class="row g-3">
+
+            <!-- YouTube -->
             <div class="col-md-4">
-                <div class="card mb-3 shadow-sm">
-                    <div class="card-body text-center">
-                        <h4>@platform.Name</h4>
-
-                        @if (platform.IsStreaming)
-                        {
-                            <p>🎥 En vivo</p>
-                            <p>👁️ Viewers: @platform.Viewers</p>
-                            <p>⏱️ Tiempo: @platform.StreamingTime.ToString(@"hh\:mm\:ss")</p>
-                            <form asp-action="Stop" method="post">
-                                <input type="hidden" name="name" value="@platform.Name" />
-                                <button type="submit" class="btn btn-danger">Detener</button>
-                            </form>
-                        }
-                        else
-                        {
-                            <span class="badge bg-secondary">No transmitiendo</span>
-                        }
+                <div class="platform-conn @(ytConnected ? "connected" : "disconnected")">
+                    <div class="d-flex align-items-center gap-3">
+                        <i class="bi bi-youtube" style="font-size:1.6rem; color:@(ytConnected ? "#22c55e" : "#ef4444");"></i>
+                        <div>
+                            <div style="font-weight:600; font-size:0.9rem;">YouTube</div>
+                            <div style="font-size:0.75rem; color:rgba(255,255,255,0.45);">
+                                @(ytConnected ? "Cuenta conectada" : "Sin conexión")
+                            </div>
+                        </div>
                     </div>
+                    @if (ytConnected)
+                    {
+                        <div class="d-flex flex-column align-items-end gap-1">
+                            <span style="font-size:0.7rem; color:#86efac;">
+                                <i class="bi bi-check-circle-fill me-1"></i>Activo
+                            </span>
+                            <form asp-controller="Auth" asp-action="DisconnectYouTube" method="post" class="m-0">
+                                @Html.AntiForgeryToken()
+                                <button type="submit" class="btn btn-stop-m" style="font-size:0.7rem; padding:.2rem .6rem;">
+                                    Desconectar
+                                </button>
+                            </form>
+                        </div>
+                    }
+                    else
+                    {
+                        <a href="/Auth/YouTubeLogin" class="btn-connect">
+                            <i class="bi bi-link-45deg me-1"></i>Conectar
+                        </a>
+                    }
                 </div>
+            </div>
+
+            <!-- Future platforms (placeholder) -->
+            <div class="col-md-4">
+                <div class="platform-conn disconnected" style="opacity:.45;">
+                    <div class="d-flex align-items-center gap-3">
+                        <i class="bi bi-twitch" style="font-size:1.6rem; color:#9146ff;"></i>
+                        <div>
+                            <div style="font-weight:600; font-size:0.9rem;">Twitch</div>
+                            <div style="font-size:0.75rem; color:rgba(255,255,255,0.4);">Próximamente</div>
+                        </div>
+                    </div>
+                    <span style="font-size:0.72rem; color:rgba(255,255,255,0.25);">No disponible</span>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="platform-conn disconnected" style="opacity:.45;">
+                    <div class="d-flex align-items-center gap-3">
+                        <i class="bi bi-facebook" style="font-size:1.6rem; color:#1877f2;"></i>
+                        <div>
+                            <div style="font-weight:600; font-size:0.9rem;">Facebook Live</div>
+                            <div style="font-size:0.75rem; color:rgba(255,255,255,0.4);">Próximamente</div>
+                        </div>
+                    </div>
+                    <span style="font-size:0.72rem; color:rgba(255,255,255,0.25);">No disponible</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Active streams -->
+    <div class="mb-4">
+        <div class="section-title"><i class="bi bi-broadcast me-1"></i>En vivo (@active.Count)</div>
+        @if (!active.Any())
+        {
+            <div class="empty-msg">No hay transmisiones en curso.</div>
+        }
+        else
+        {
+            <div class="row g-3">
+                @foreach (var s in active)
+                {
+                    <div class="col-md-6 col-lg-4">
+                        <div class="monitor-card is-live">
+                            <div class="d-flex justify-content-between align-items-start mb-3">
+                                <div class="min-w-0">
+                                    <div class="d-flex align-items-center gap-2 mb-1">
+                                        <div class="health-dot @(MultiStream.IsRunning(s.Id) ? "health-ok" : "health-warn")"></div>
+                                        <strong class="text-truncate" style="max-width:160px;" title="@s.Title">
+                                            @s.Title
+                                        </strong>
+                                    </div>
+                                    <small class="text-muted">@s.Platform · @s.VideoName</small>
+                                </div>
+                                <span class="badge-live-m ms-2">
+                                    <i class="bi bi-record-circle-fill me-1"></i>En vivo
+                                </span>
+                            </div>
+
+                            <div class="row g-2 mb-3">
+                                <div class="col-6">
+                                    <div class="stat-box">
+                                        <div class="stat-label"><i class="bi bi-clock me-1"></i>Iniciado</div>
+                                        <div class="stat-value" style="font-size:.82rem;">
+                                            @(s.ActualStartTime?.ToLocalTime().ToString("HH:mm") ?? "-")
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-6">
+                                    <div class="stat-box">
+                                        <div class="stat-label"><i class="bi bi-shield-check me-1"></i>FFmpeg</div>
+                                        <div class="stat-value" style="font-size:.82rem; color:@(MultiStream.IsRunning(s.Id) ? "#22c55e" : "#f59e0b");">
+                                            @(MultiStream.IsRunning(s.Id) ? "OK" : "Inactivo")
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            @if (!string.IsNullOrEmpty(s.BroadcastId))
+                            {
+                                <div class="mb-3">
+                                    <div class="stat-label mb-1">Broadcast ID</div>
+                                    <code style="color:rgba(122,215,255,0.7); font-size:0.7rem;">@s.BroadcastId</code>
+                                </div>
+                            }
+
+                            <form asp-action="Stop" method="post">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="sessionId" value="@s.Id" />
+                                <button type="submit" class="btn btn-stop-m w-100"
+                                        onclick="return confirm('¿Detener @s.Title?')">
+                                    <i class="bi bi-stop-circle me-1"></i>Detener
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                }
             </div>
         }
     </div>
+
+    <!-- Scheduled / pending -->
+    <div class="mb-4">
+        <div class="section-title"><i class="bi bi-calendar-event me-1"></i>Programadas (@pending.Count)</div>
+        @if (!pending.Any())
+        {
+            <div class="empty-msg">No hay transmisiones programadas.</div>
+        }
+        else
+        {
+            <div class="row g-3">
+                @foreach (var s in pending)
+                {
+                    <div class="col-md-6 col-lg-4">
+                        <div class="monitor-card is-pending">
+                            <div class="d-flex justify-content-between align-items-start mb-3">
+                                <div class="min-w-0">
+                                    <strong class="d-block text-truncate" style="max-width:170px;" title="@s.Title">
+                                        @s.Title
+                                    </strong>
+                                    <small class="text-muted">@s.Platform · @s.VideoName</small>
+                                </div>
+                                <span class="badge-pending-m ms-2">
+                                    <i class="bi bi-clock me-1"></i>Pendiente
+                                </span>
+                            </div>
+
+                            @if (s.ScheduledStartTime.HasValue)
+                            {
+                                <div class="stat-box mb-3">
+                                    <div class="stat-label">Inicio programado</div>
+                                    <div class="stat-value" style="font-size:.88rem;">
+                                        @s.ScheduledStartTime.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm")
+                                    </div>
+                                </div>
+                            }
+
+                            <form asp-controller="Videos" asp-action="CancelScheduled" method="post">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="sessionId" value="@s.Id" />
+                                <button type="submit" class="btn btn-stop-m w-100"
+                                        onclick="return confirm('¿Cancelar @s.Title?')">
+                                    <i class="bi bi-calendar-x me-1"></i>Cancelar
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+
+    <!-- Recent ended -->
+    @if (ended.Any())
+    {
+        <div>
+            <div class="section-title"><i class="bi bi-archive me-1"></i>Recientes finalizadas</div>
+            <div class="row g-3">
+                @foreach (var s in ended)
+                {
+                    <div class="col-md-6 col-lg-4">
+                        <div class="monitor-card" style="opacity:.6;">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <div class="min-w-0">
+                                    <strong class="d-block text-truncate" style="max-width:170px;" title="@s.Title">
+                                        @s.Title
+                                    </strong>
+                                    <small class="text-muted">@s.Platform</small>
+                                </div>
+                                <span class="badge-ended">Finalizada</span>
+                            </div>
+                            @if (s.ActualStartTime.HasValue)
+                            {
+                                <div class="mt-2">
+                                    <small class="text-muted">
+                                        <i class="bi bi-calendar3 me-1"></i>
+                                        @s.ActualStartTime.Value.ToLocalTime().ToString("dd/MM HH:mm")
+                                    </small>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    }
 </div>
+

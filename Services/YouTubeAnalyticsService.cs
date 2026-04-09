@@ -14,20 +14,11 @@ namespace LoopWebStream.Services
 
     public class YouTubeAnalyticsService
     {
-        private readonly YouTubeAuthService _auth;
+        public YouTubeAnalyticsService() { }
 
-        public YouTubeAnalyticsService(YouTubeAuthService auth)
+        public async Task<VideoMetrics?> GetVideoMetricsAsync(string videoId, string accessToken)
         {
-            _auth = auth;
-        }
-
-        public async Task<VideoMetrics?> GetVideoMetricsAsync(string videoId)
-        {
-            if (string.IsNullOrEmpty(videoId))
-                return null;
-
-            var accessToken = await _auth.GetValidAccessTokenAsync();
-            if (accessToken == null)
+            if (string.IsNullOrEmpty(videoId) || string.IsNullOrEmpty(accessToken))
                 return null;
 
             using var client = new HttpClient();

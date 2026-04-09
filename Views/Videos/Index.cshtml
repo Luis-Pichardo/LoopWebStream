@@ -1,49 +1,213 @@
-﻿@model LoopWebStream.Models.VideoConfig
+@model LoopWebStream.Models.VideoConfig
 
 @{
     ViewData["Title"] = "Videos";
+    bool ytConnected = ViewBag.IsYouTubeConnected == true;
 }
 
-<div class="container mt-4">
-    <h2>Mis Videos</h2>
+<style>
+    .video-item {
+        background: rgba(255,255,255,0.02);
+        border: 1px solid rgba(255,255,255,0.06);
+        border-radius: 11px;
+        padding: 13px 18px;
+        transition: all 0.2s ease;
+    }
+    .video-item:hover {
+        background: rgba(122,215,255,0.03);
+        border-color: rgba(122,215,255,0.12);
+    }
+    .btn-transmit {
+        background: linear-gradient(90deg, rgba(34,197,94,0.15), rgba(22,163,74,0.1));
+        border: 1px solid rgba(34,197,94,0.3);
+        color: #86efac;
+        border-radius: 7px;
+        font-size: 0.78rem;
+        padding: 0.28rem 0.85rem;
+        transition: all 0.2s;
+        white-space: nowrap;
+    }
+    .btn-transmit:hover {
+        background: rgba(34,197,94,0.22);
+        border-color: rgba(34,197,94,0.5);
+        color: #bbf7d0;
+    }
+    .btn-schedule {
+        background: rgba(99,102,241,0.12);
+        border: 1px solid rgba(99,102,241,0.3);
+        color: #a5b4fc;
+        border-radius: 7px;
+        font-size: 0.78rem;
+        padding: 0.28rem 0.85rem;
+        transition: all 0.2s;
+        white-space: nowrap;
+    }
+    .btn-schedule:hover {
+        background: rgba(99,102,241,0.22);
+        border-color: rgba(99,102,241,0.5);
+        color: #c7d2fe;
+    }
+    .btn-delete {
+        background: transparent;
+        border: 1px solid rgba(255,80,80,0.2);
+        color: rgba(255,130,130,0.6);
+        border-radius: 7px;
+        font-size: 0.78rem;
+        padding: 0.28rem 0.65rem;
+        transition: all 0.2s;
+    }
+    .btn-delete:hover {
+        border-color: rgba(255,80,80,0.45);
+        color: #ffb3b3;
+        background: rgba(255,80,80,0.08);
+    }
+    .upload-zone {
+        border: 1px dashed rgba(122,215,255,0.18);
+        border-radius: 12px;
+        padding: 22px;
+        background: rgba(255,255,255,0.01);
+        transition: all 0.2s;
+    }
+    .upload-zone:hover {
+        border-color: rgba(122,215,255,0.35);
+        background: rgba(122,215,255,0.025);
+    }
+    .btn-upload {
+        background: rgba(122,215,255,0.1);
+        border: 1px solid rgba(122,215,255,0.22);
+        color: #c0eaff;
+        border-radius: 8px;
+        padding: 0.38rem 1.2rem;
+        transition: all 0.2s;
+    }
+    .btn-upload:hover {
+        background: rgba(122,215,255,0.18);
+        border-color: rgba(122,215,255,0.4);
+        color: #e6eef6;
+    }
+    .yt-status-bar {
+        border-radius: 10px;
+        padding: 10px 16px;
+        font-size: 0.82rem;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 18px;
+    }
+    .yt-connected {
+        background: rgba(34,197,94,0.07);
+        border: 1px solid rgba(34,197,94,0.2);
+        color: #86efac;
+    }
+    .yt-disconnected {
+        background: rgba(239,68,68,0.07);
+        border: 1px solid rgba(239,68,68,0.2);
+        color: #fca5a5;
+    }
+    .empty-list {
+        text-align: center;
+        padding: 28px 0;
+        color: rgba(255,255,255,0.3);
+    }
+</style>
 
-    <form asp-action="Upload" method="post" enctype="multipart/form-data">
-        <div class="mb-3">
-            <input type="file" name="file" class="form-control" />
-        </div>
-        <button type="submit" class="btn btn-success">Subir Video</button>
-    </form>
+<div class="container py-5">
+    <div class="mb-4">
+        <h1 class="h3 mb-0"><span class="accent">Mis</span> Videos</h1>
+        <small class="text-muted">Sube y transmite tus videos en vivo a YouTube</small>
+    </div>
 
-    <hr />
-
-    <h3>Lista de Videos</h3>
-    <ul class="list-group">
-        @foreach (var video in Model.Videos)
-        {
-            <li class="list-group-item d-flex justify-content-between align-items-center">
-                @video.Name
-                <div>
-                    <form asp-action="SetActive" method="post" style="display:inline">
-                        <input type="hidden" name="videoName" value="@video.Name" />
-                        <button type="submit" class="btn btn-outline-primary btn-sm">Activar</button>
-                    </form>
-                    @if (Model.Active == video.Name)
-                    {
-                        <span class="badge bg-success ms-2">Activo</span>
-                    }
-                </div>
-            </li>
-        }
-    </ul>
-
-    <hr />
-
-    @if (!string.IsNullOrEmpty(Model.Active))
+    <!-- YouTube connection status -->
+    @if (ytConnected)
     {
-        <h3>Video Activo: @Model.Active</h3>
-        <a asp-action="StreamSetup" class="btn btn-danger">
-            🎥 Configurar & Transmitir a YouTube
-        </a>
+        <div class="yt-status-bar yt-connected">
+            <i class="bi bi-check-circle-fill"></i>
+            <span>YouTube conectado · puedes transmitir en cualquier momento.</span>
+        </div>
+    }
+    else
+    {
+        <div class="yt-status-bar yt-disconnected">
+            <i class="bi bi-exclamation-circle-fill"></i>
+            <span>YouTube no conectado.</span>
+            <a href="/Auth/YouTubeLogin" style="color:#ffb3a0; margin-left:auto;">
+                Conectar cuenta →
+            </a>
+        </div>
     }
 
+    <!-- Upload -->
+    <div class="card card-dark shadow-sm p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-cloud-upload me-2" style="color:#7ad7ff;"></i>Subir Video</h5>
+        <form asp-action="Upload" method="post" enctype="multipart/form-data">
+            <div class="upload-zone mb-3" onclick="document.getElementById('videoFile').click()">
+                <div class="d-flex align-items-center gap-3">
+                    <i class="bi bi-film" style="font-size:1.8rem; color:rgba(122,215,255,0.45);"></i>
+                    <div>
+                        <div style="color:rgba(255,255,255,0.7); font-size:0.88rem;">
+                            Haz clic para seleccionar un video
+                        </div>
+                        <div id="selectedFile" style="color:rgba(255,255,255,0.35); font-size:0.75rem;">
+                            MP4, MKV, AVI, MOV · Hasta 4 GB
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <input type="file" id="videoFile" name="file" accept="video/*" style="display:none;"
+                   onchange="document.getElementById('selectedFile').textContent = this.files[0]?.name || ''" />
+            <button type="submit" class="btn btn-upload">
+                <i class="bi bi-upload me-1"></i>Subir video
+            </button>
+        </form>
+    </div>
+
+    <!-- Video list -->
+    <div class="card card-dark shadow-sm p-4">
+        <h5 class="mb-3"><i class="bi bi-collection-play me-2" style="color:#7ad7ff;"></i>
+            Mis Videos <span class="text-muted" style="font-size:0.8rem;">(@(Model.Videos?.Count ?? 0))</span>
+        </h5>
+
+        @if (Model.Videos != null && Model.Videos.Any())
+        {
+            <div class="d-flex flex-column gap-2">
+                @foreach (var video in Model.Videos)
+                {
+                    <div class="video-item d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div class="d-flex align-items-center gap-2 min-w-0">
+                            <i class="bi bi-file-earmark-play" style="color:rgba(122,215,255,0.5); flex-shrink:0;"></i>
+                            <span class="text-truncate" style="max-width:320px;" title="@video.Name">
+                                @video.Name
+                            </span>
+                        </div>
+                        <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                            <a class="btn btn-transmit"
+                               href="@Url.Action("StreamForm", "Videos", new { videoName = video.Name, schedule = false })">
+                                <i class="bi bi-broadcast me-1"></i>Transmitir
+                            </a>
+                            <a class="btn btn-schedule"
+                               href="@Url.Action("StreamForm", "Videos", new { videoName = video.Name, schedule = true })">
+                                <i class="bi bi-calendar-event me-1"></i>Programar
+                            </a>
+                            <form asp-action="Delete" method="post" class="m-0"
+                                  onsubmit="return confirm('¿Eliminar @video.Name?')">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="videoName" value="@video.Name" />
+                                <button type="submit" class="btn btn-delete" title="Eliminar">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="empty-list">
+                <i class="bi bi-inbox fs-2 d-block mb-2"></i>
+                No has subido videos aún.<br />
+                <span style="font-size:0.8rem;">Sube tu primer video usando el formulario de arriba.</span>
+            </div>
+        }
+    </div>
 </div>

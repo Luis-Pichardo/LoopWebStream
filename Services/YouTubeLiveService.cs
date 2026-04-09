@@ -1,162 +1,184 @@
-﻿using System.Text;
+using System.Text;
 using System.Text.Json;
 
 namespace LoopWebStream.Services
 {
+    /// <summary>
+    /// Wraps the YouTube Live Streaming API.
+    /// All methods accept the access token directly so they can be used for any user.
+    /// </summary>
     public class YouTubeLiveService
     {
-        private readonly YouTubeAuthService _auth;
+        private static readonly JsonSerializerOptions Opts =
+            new() { PropertyNameCaseInsensitive = true };
 
-        public YouTubeLiveService(YouTubeAuthService auth)
+        // ── Create broadcast + live stream + bind ────────────────────
+
+        public async Task<(string rtmpUrl, string streamKey, string broadcastId)> CreateBroadcastAsync(
+            string accessToken,
+            string title,
+            string description,
+            IEnumerable<string>? tags       = null,
+            string privacy                  = "public",
+            string categoryId               = "22",
+            string language                 = "es",
+            bool madeForKids                = false,
+            DateTime? scheduledStartTime    = null)
         {
-            _auth = auth;
-        }
+            using var client = AuthClient(accessToken);
 
-        public async Task<(string rtmpUrl, string streamKey, string broadcastId)> CreateBroadcastAsync(string title, string description, IEnumerable<string>? tags = null)
-        {
-            var accessToken = await _auth.GetValidAccessTokenAsync();
-            if (accessToken == null)
-                throw new Exception("❌ No hay token válido (haz login en YouTube primero)");
-
-            using var client = new HttpClient();
-            client.DefaultRequestHeaders.Authorization =
-                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
-
-            // 1. Crear broadcast
+            // 1. Create broadcast ────────────────────────────────────
             var snippetObj = new Dictionary<string, object>
             {
-                ["title"] = title,
-                ["description"] = description,
-                ["scheduledStartTime"] = DateTime.UtcNow.ToString("o")
+                ["title"]              = title,
+                ["description"]        = description,
+                ["scheduledStartTime"] = (scheduledStartTime ?? DateTime.UtcNow.AddSeconds(30)).ToString("o"),
+                ["defaultLanguage"]    = language
             };
-
             if (tags != null)
                 snippetObj["tags"] = tags.ToArray();
 
             var broadcastReq = new
             {
                 snippet = snippetObj,
-                status = new { privacyStatus = "public" },
-                contentDetails = new { enableAutoStart = true }
+                status  = new
+                {
+                    privacyStatus           = privacy,
+                    selfDeclaredMadeForKids = madeForKids
+                },
+                contentDetails = new
+                {
+                    enableAutoStart = true,
+                    enableAutoStop  = false,
+                    enableDvr       = true,
+                    recordFromStart = true
+                }
             };
 
             var bResp = await client.PostAsync(
                 "https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet,status,contentDetails",
-                new StringContent(JsonSerializer.Serialize(broadcastReq), Encoding.UTF8, "application/json"));
+                Json(broadcastReq));
 
             var bJson = await bResp.Content.ReadAsStringAsync();
-            Console.WriteLine("📡 Broadcast response: " + bJson);
+            if (!bResp.IsSuccessStatusCode)
+                throw new Exception($"Error creating broadcast: {bJson}");
 
             using var bDoc = JsonDocument.Parse(bJson);
             if (!bDoc.RootElement.TryGetProperty("id", out var bIdProp))
-                throw new Exception("❌ Error al crear broadcast: " + bJson);
+                throw new Exception($"No broadcast id returned: {bJson}");
 
-            var broadcastId = bIdProp.GetString();
+            var broadcastId = bIdProp.GetString()!;
 
-            // 2. Crear stream
+            // 2. Create live stream ───────────────────────────────────
             var streamReq = new
             {
-                snippet = new { title = $"Stream {DateTime.UtcNow:HHmmss}" },
-                cdn = new
+                snippet = new { title = $"Stream-{DateTime.UtcNow:HHmmss}" },
+                cdn     = new
                 {
                     ingestionType = "rtmp",
-                    resolution = "1080p",
-                    frameRate = "30fps"
+                    resolution    = "1080p",
+                    frameRate     = "30fps"
                 }
             };
 
             var sResp = await client.PostAsync(
                 "https://www.googleapis.com/youtube/v3/liveStreams?part=snippet,cdn",
-                new StringContent(JsonSerializer.Serialize(streamReq), Encoding.UTF8, "application/json"));
+                Json(streamReq));
 
             var sJson = await sResp.Content.ReadAsStringAsync();
-            Console.WriteLine("📡 Stream response: " + sJson);
+            if (!sResp.IsSuccessStatusCode)
+                throw new Exception($"Error creating live stream: {sJson}");
 
             using var sDoc = JsonDocument.Parse(sJson);
             if (!sDoc.RootElement.TryGetProperty("id", out var sIdProp))
-                throw new Exception("❌ Error al crear stream: " + sJson);
+                throw new Exception($"No stream id returned: {sJson}");
 
-            var streamId = sIdProp.GetString();
-
+            var streamId  = sIdProp.GetString()!;
             var ingestion = sDoc.RootElement.GetProperty("cdn").GetProperty("ingestionInfo");
-            var rtmpUrl = ingestion.GetProperty("ingestionAddress").GetString();
-            var streamKey = ingestion.GetProperty("streamName").GetString();
+            var rtmpUrl   = ingestion.GetProperty("ingestionAddress").GetString()!;
+            var streamKey = ingestion.GetProperty("streamName").GetString()!;
 
-            // 3. Vincular broadcast con stream
-            var bindResp = await client.PostAsync(
-                $"https://www.googleapis.com/youtube/v3/liveBroadcasts/bind?id={broadcastId}&part=id,contentDetails&streamId={streamId}",
+            // 3. Bind broadcast to stream ─────────────────────────────
+            await client.PostAsync(
+                $"https://www.googleapis.com/youtube/v3/liveBroadcasts/bind" +
+                $"?id={broadcastId}&part=id,contentDetails&streamId={streamId}",
                 null);
 
-            var bindJson = await bindResp.Content.ReadAsStringAsync();
-            Console.WriteLine("📡 Bind response: " + bindJson);
-
-            return (rtmpUrl!, streamKey!, broadcastId!);
+            return (rtmpUrl, streamKey, broadcastId);
         }
 
-        public async Task UploadThumbnailAsync(string broadcastId, byte[] imageBytes, string contentType = "image/jpeg")
+        // ── Upload thumbnail ─────────────────────────────────────────
+
+        public async Task UploadThumbnailAsync(
+            string accessToken,
+            string broadcastId,
+            byte[] imageBytes,
+            string contentType = "image/jpeg")
         {
-            if (string.IsNullOrEmpty(broadcastId))
-                throw new ArgumentException("broadcastId required", nameof(broadcastId));
+            if (string.IsNullOrEmpty(broadcastId)) return;
 
-            var accessToken = await _auth.GetValidAccessTokenAsync();
-            if (accessToken == null)
-                throw new Exception("❌ No hay token válido (haz login en YouTube primero)");
-
-            using var client = new HttpClient();
-            client.DefaultRequestHeaders.Authorization =
-                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
-
-            var url = $"https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId={broadcastId}";
+            using var client = AuthClient(accessToken);
             using var content = new ByteArrayContent(imageBytes);
-            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
+            content.Headers.ContentType =
+                new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
 
-            var resp = await client.PostAsync(url, content);
-            var respText = await resp.Content.ReadAsStringAsync();
+            var resp = await client.PostAsync(
+                $"https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId={broadcastId}",
+                content);
+
             if (!resp.IsSuccessStatusCode)
-                throw new Exception("Error subiendo miniatura: " + respText);
-
-            Console.WriteLine("📡 Thumbnail upload response: " + respText);
+                throw new Exception($"Thumbnail upload failed: {await resp.Content.ReadAsStringAsync()}");
         }
 
-        public async Task<(int? concurrentViewers, DateTime? actualStart)> GetLiveStatsAsync(string videoId)
+        // ── Live stats ───────────────────────────────────────────────
+
+        public async Task<(int? concurrentViewers, DateTime? actualStart)> GetLiveStatsAsync(
+            string accessToken, string videoId)
         {
-            var accessToken = await _auth.GetValidAccessTokenAsync();
-            if (accessToken == null)
-                return (null, null);
+            using var client = AuthClient(accessToken);
+            var resp = await client.GetAsync(
+                $"https://www.googleapis.com/youtube/v3/videos" +
+                $"?part=liveStreamingDetails,statistics&id={Uri.EscapeDataString(videoId)}");
 
-            using var client = new HttpClient();
-            client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            if (!resp.IsSuccessStatusCode) return (null, null);
 
-            var url = $"https://www.googleapis.com/youtube/v3/videos?part=liveStreamingDetails,statistics&id={Uri.EscapeDataString(videoId)}";
-            var resp = await client.GetAsync(url);
-            if (!resp.IsSuccessStatusCode)
-                return (null, null);
-
-            var json = await resp.Content.ReadAsStringAsync();
-            using var doc = JsonDocument.Parse(json);
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
             var root = doc.RootElement;
 
             if (!root.TryGetProperty("items", out var items) || items.GetArrayLength() == 0)
                 return (null, null);
 
             var item = items[0];
-            int? viewers = null;
-            DateTime? actualStart = null;
+            int? viewers     = null;
+            DateTime? start  = null;
 
-            if (item.TryGetProperty("liveStreamingDetails", out var liveDetails))
+            if (item.TryGetProperty("liveStreamingDetails", out var live))
             {
-                if (liveDetails.TryGetProperty("concurrentViewers", out var vprop) && vprop.ValueKind == JsonValueKind.String)
-                {
-                    if (int.TryParse(vprop.GetString(), out var v)) viewers = v;
-                }
+                if (live.TryGetProperty("concurrentViewers", out var vp) &&
+                    vp.ValueKind == JsonValueKind.String &&
+                    int.TryParse(vp.GetString(), out var v))
+                    viewers = v;
 
-                if (liveDetails.TryGetProperty("actualStartTime", out var asp) && asp.ValueKind == JsonValueKind.String)
-                {
-                    if (DateTime.TryParse(asp.GetString(), out var dt)) actualStart = dt;
-                }
+                if (live.TryGetProperty("actualStartTime", out var ap) &&
+                    ap.ValueKind == JsonValueKind.String &&
+                    DateTime.TryParse(ap.GetString(), out var dt))
+                    start = dt;
             }
 
-            return (viewers, actualStart);
+            return (viewers, start);
         }
+
+        // ── Helpers ──────────────────────────────────────────────────
+
+        private static HttpClient AuthClient(string accessToken)
+        {
+            var client = new HttpClient();
+            client.DefaultRequestHeaders.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            return client;
+        }
+
+        private static StringContent Json(object obj) =>
+            new(JsonSerializer.Serialize(obj), Encoding.UTF8, "application/json");
     }
 }

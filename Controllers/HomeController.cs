@@ -2,45 +2,66 @@ using LoopWebStream.Models;
 using LoopWebStream.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using System.Diagnostics;
+using System.Security.Claims;
 
 namespace LoopWebStream.Controllers
 {
     [Authorize]
     public class HomeController : Controller
     {
-        private readonly PlatformStatusService _status;
-        private readonly StreamStateService _streamState;
+        private readonly SessionStoreService _sessionStore;
+        private readonly MultiStreamService _multiStream;
+        private readonly YouTubeAuthService _ytAuth;
 
-        public HomeController(PlatformStatusService status, StreamStateService streamState)
+        public HomeController(
+            SessionStoreService sessionStore,
+            MultiStreamService multiStream,
+            YouTubeAuthService ytAuth)
         {
-            _status = status;
-            _streamState = streamState;
+            _sessionStore = sessionStore;
+            _multiStream  = multiStream;
+            _ytAuth       = ytAuth;
         }
+
+        private string UserId => User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+            ?? User.Identity?.Name ?? "default";
 
         public IActionResult Index()
         {
-            var platforms = _status.GetAll();
-            var current = _streamState.Load();
-            ViewBag.CurrentStream = current;
-            return View(platforms);
+            var sessions = _sessionStore.GetUserSessions(UserId)
+                .Where(s => s.IsStreaming || s.IsPending)
+                .OrderByDescending(s => s.ActualStartTime ?? s.ScheduledStartTime ?? s.CreatedAt)
+                .ToList();
+
+            ViewBag.IsYouTubeConnected = _ytAuth.IsConnected(UserId);
+            return View(sessions);
         }
 
         [HttpPost]
-        public IActionResult Disconnect(string name)
+        [ValidateAntiForgeryToken]
+        public IActionResult StopStream(string sessionId)
         {
-            _status.SetConnected(name, false);
-            _status.SetStreaming(name, false);
-            _streamState.Clear();
+            _multiStream.Stop(sessionId);
+
+            var session = _sessionStore.GetSession(UserId, sessionId);
+            if (session != null)
+            {
+                session.IsStreaming = false;
+                session.HasEnded    = true;
+                _sessionStore.UpsertSession(session);
+            }
+
             return RedirectToAction("Index");
         }
 
-        [HttpPost]
-        public IActionResult StopStream(string name)
+        [HttpGet]
+        public IActionResult Error()
         {
-            _status.SetStreaming(name, false);
-            _streamState.Clear();
-            return RedirectToAction("Index");
+            return View(new ErrorViewModel
+            {
+                RequestId = System.Diagnostics.Activity.Current?.Id
+                    ?? HttpContext.TraceIdentifier
+            });
         }
     }
 }

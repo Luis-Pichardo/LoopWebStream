@@ -8,8 +8,66 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/LoopWebStream.styles.css" asp-append-version="true" />
+    <script>
+        // Apply collapsed state before first paint to avoid layout flash
+        (function () {
+            if (localStorage.getItem('sideNavCollapsed') === '1')
+                document.documentElement.style.setProperty('--nav-init', 'collapsed');
+        })();
+    </script>
 </head>
 <body>
+    @{
+        var ctrl = ViewContext.RouteData.Values["controller"]?.ToString() ?? "";
+        var act  = ViewContext.RouteData.Values["action"]?.ToString() ?? "";
+    }
+
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <div class="side-nav" id="sideNav">
+            <div class="side-nav-inner">
+                <a href="@Url.Action("Index", "Home")"
+                   class="side-nav-card @(ctrl == "Home" ? "active" : "")">
+                    <i class="bi bi-house-fill"></i>
+                    <span>Inicio</span>
+                </a>
+                <a href="@Url.Action("Index", "Videos")"
+                   class="side-nav-card @(ctrl == "Videos" ? "active" : "")">
+                    <i class="bi bi-collection-play-fill"></i>
+                    <span>Videos</span>
+                </a>
+                <a href="@Url.Action("Monitor", "Stream")"
+                   class="side-nav-card @(ctrl == "Stream" && act == "Monitor" ? "active" : "")">
+                    <i class="bi bi-broadcast"></i>
+                    <span>Monitor</span>
+                </a>
+            </div>
+            <button class="side-nav-tab" id="sideNavToggle" title="Mostrar/ocultar menú">
+                <i class="bi bi-chevron-left"></i>
+            </button>
+        </div>
+        <script>
+            (function () {
+                var body = document.body;
+                var collapsed = localStorage.getItem('sideNavCollapsed') === '1';
+                if (collapsed) {
+                    // Disable transition for initial load to avoid flash
+                    body.style.transition = 'none';
+                    body.classList.add('nav-collapsed');
+                    requestAnimationFrame(function () { body.style.transition = ''; });
+                }
+                var btn = document.getElementById('sideNavToggle');
+                if (btn) {
+                    btn.addEventListener('click', function () {
+                        body.classList.toggle('nav-collapsed');
+                        localStorage.setItem('sideNavCollapsed',
+                            body.classList.contains('nav-collapsed') ? '1' : '0');
+                    });
+                }
+            })();
+        </script>
+    }
+
     <header>
         @await Html.PartialAsync("_Navbar")
     </header>
@@ -28,7 +86,6 @@
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
 
-    @await Html.PartialAsync("_TabBar")
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

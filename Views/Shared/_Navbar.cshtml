@@ -11,27 +11,6 @@
             <span class="navbar-toggler-icon"></span>
         </button>
         <div class="collapse navbar-collapse" id="navbarNav">
-            <ul class="navbar-nav me-auto">
-                @if (User.Identity?.IsAuthenticated == true)
-                {
-                    <li class="nav-item">
-                        <a class="nav-link" asp-controller="Home" asp-action="Index">
-                            <i class="bi bi-house me-1"></i>Inicio
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" asp-controller="Videos" asp-action="Index">
-                            <i class="bi bi-collection-play me-1"></i>Videos
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" asp-controller="Stream" asp-action="Monitor">
-                            <i class="bi bi-broadcast me-1"></i>Monitor
-                        </a>
-                    </li>
-                }
-            </ul>
-
             <ul class="navbar-nav ms-auto align-items-center">
                 @if (User.Identity?.IsAuthenticated == true)
                 {

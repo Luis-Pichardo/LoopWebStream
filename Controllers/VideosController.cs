@@ -1,277 +1,286 @@
-﻿using LoopWebStream.Models;
+using LoopWebStream.Models;
 using LoopWebStream.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using System.Text.Json;
 using System.Diagnostics;
-using System.Linq;
+using System.Security.Claims;
+using System.Text.Json;
 
 namespace LoopWebStream.Controllers
 {
     [Authorize]
     public class VideosController : Controller
     {
-        private readonly string _videoFolder = "wwwroot/videos";
-        private readonly string _configFile = "videos.json";
-        private readonly YouTubeAuthService _youTubeAuth;
+        private readonly UserDataService _userData;
+        private readonly YouTubeAuthService _ytAuth;
         private readonly YouTubeLiveService _ytLive;
-        private readonly FfmpegService _ffmpeg;
-        private readonly PlatformStatusService _status;
-        private readonly StreamStateService _streamState;
+        private readonly MultiStreamService _multiStream;
+        private readonly SessionStoreService _sessionStore;
 
-        public VideosController(YouTubeAuthService youTubeAuth, YouTubeLiveService ytLive, FfmpegService ffmpeg, PlatformStatusService status, StreamStateService streamState)
+        private static readonly JsonSerializerOptions JsonOpts =
+            new() { PropertyNameCaseInsensitive = true, WriteIndented = true };
+
+        public VideosController(
+            UserDataService userData,
+            YouTubeAuthService ytAuth,
+            YouTubeLiveService ytLive,
+            MultiStreamService multiStream,
+            SessionStoreService sessionStore)
         {
-            _youTubeAuth = youTubeAuth;
-            _ytLive = ytLive;
-            _ffmpeg = ffmpeg;
-            _status = status;
-            _streamState = streamState;
+            _userData     = userData;
+            _ytAuth       = ytAuth;
+            _ytLive       = ytLive;
+            _multiStream  = multiStream;
+            _sessionStore = sessionStore;
         }
 
-        private VideoConfig LoadConfig()
-        {
-            if (!System.IO.File.Exists(_configFile))
-                return new VideoConfig();
+        private string UserId => User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+            ?? User.Identity?.Name ?? "default";
 
-            var json = System.IO.File.ReadAllText(_configFile);
-            return JsonSerializer.Deserialize<VideoConfig>(json) ?? new VideoConfig();
-        }
-
-        private void SaveConfig(VideoConfig config)
-        {
-            var json = JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true });
-            System.IO.File.WriteAllText(_configFile, json);
-        }
+        // ── Video list ────────────────────────────────────────────────
 
         public IActionResult Index()
         {
             var config = LoadConfig();
+            ViewBag.IsYouTubeConnected = _ytAuth.IsConnected(UserId);
             return View(config);
         }
 
-        [HttpGet]
-        public IActionResult StreamSetup()
-        {
-            var config = LoadConfig();
-            if (string.IsNullOrEmpty(config.Active))
-            {
-                // No active video — redirect back to list
-                return RedirectToAction("Index");
-            }
-            return View(config);
-        }
+        // ── Upload ────────────────────────────────────────────────────
 
-        [RequestSizeLimit(2L * 1024 * 1024 * 1024)] // 2 GB
+        [RequestSizeLimit(4L * 1024 * 1024 * 1024)] // 4 GB
         [HttpPost]
         public IActionResult Upload(IFormFile file)
         {
             if (file != null && file.Length > 0)
             {
-                Directory.CreateDirectory(_videoFolder);
-
-                var filePath = Path.Combine(_videoFolder, file.FileName);
-                using (var stream = new FileStream(filePath, FileMode.Create))
-                {
-                    file.CopyTo(stream);
-                }
+                var dir = _userData.GetUserVideoDir(UserId);
+                var filePath = Path.Combine(dir, file.FileName);
+                using var stream = new FileStream(filePath, FileMode.Create);
+                file.CopyTo(stream);
 
                 var config = LoadConfig();
-                config.Videos.Add(new VideoItem { Name = file.FileName, Path = $"/videos/{file.FileName}" });
+                if (config.Videos.All(v => v.Name != file.FileName))
+                {
+                    config.Videos.Add(new VideoItem
+                    {
+                        Name = file.FileName,
+                        Path = _userData.GetVideoWebPath(UserId, file.FileName)
+                    });
+                    SaveConfig(config);
+                }
+            }
+            return RedirectToAction("Index");
+        }
+
+        // ── Delete video ──────────────────────────────────────────────
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult Delete(string videoName)
+        {
+            var config = LoadConfig();
+            var video  = config.Videos.FirstOrDefault(v => v.Name == videoName);
+            if (video != null)
+            {
+                config.Videos.Remove(video);
+                if (config.Active == videoName) config.Active = string.Empty;
                 SaveConfig(config);
+
+                var filePath = Path.Combine(_userData.GetUserVideoDir(UserId), videoName);
+                if (System.IO.File.Exists(filePath))
+                    System.IO.File.Delete(filePath);
             }
             return RedirectToAction("Index");
         }
 
-        [HttpPost]
-        public IActionResult SetActive(string videoName)
-        {
-            var config = LoadConfig();
-            config.Active = videoName;
-            SaveConfig(config);
-            return RedirectToAction("Index");
-        }
+        // ── Stream form ───────────────────────────────────────────────
 
-        // 👇 Aquí empieza la integración con YouTube
         [HttpGet]
-        public async Task<IActionResult> ConnectYouTube()
-        {
-            var token = await _youTubeAuth.GetValidAccessTokenAsync();
-
-            if (token == null)
-                return RedirectToAction("YouTubeLogin", "Auth"); // 👈 Redirige a login si no hay token
-
-            return Content("✅ Conectado a YouTube. Access Token válido.");
-        }
-
-        private (int width, int height)? ProbeVideoDimensions(string filePath, string ffprobePath)
-        {
-            try
-            {
-                if (!System.IO.File.Exists(filePath))
-                    return null;
-
-                if (!System.IO.File.Exists(ffprobePath))
-                    return null;
-
-                var psi = new ProcessStartInfo
-                {
-                    FileName = ffprobePath,
-                    Arguments = $"-v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x \"{filePath}\"",
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-
-                using var p = Process.Start(psi);
-                if (p == null)
-                    return null;
-
-                var output = p.StandardOutput.ReadToEnd();
-                p.WaitForExit(3000);
-
-                if (string.IsNullOrWhiteSpace(output))
-                    return null;
-
-                // expected like: 720x1280
-                var parts = output.Trim().Split('x');
-                if (parts.Length != 2)
-                    return null;
-
-                if (int.TryParse(parts[0], out var w) && int.TryParse(parts[1], out var h))
-                    return (w, h);
-
-                return null;
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        private static int MakeEven(int v) => (v % 2 == 0) ? v : v - 1;
-
-        [HttpPost]
-        public async Task<IActionResult> StartStreaming(
-            string title,
-            string description,
-            string tags,
-            IFormFile thumbnail)
+        public IActionResult StreamForm(string videoName, bool schedule = false)
         {
             var config = LoadConfig();
+            if (config.Videos.All(v => v.Name != videoName))
+                return RedirectToAction("Index");
 
-            if (string.IsNullOrEmpty(config.Active))
-                return Content("❌ No hay un video activo.");
+            ViewBag.IsYouTubeConnected = _ytAuth.IsConnected(UserId);
 
-            var tagsList = (tags ?? string.Empty)
-                .Split(',', StringSplitOptions.RemoveEmptyEntries)
-                .Select(t => t.Trim())
-                .Where(t => !string.IsNullOrEmpty(t))
-                .ToList();
-
-            byte[]? thumbBytes = null;
-            if (thumbnail != null)
+            var model = new StreamFormModel
             {
-                using var ms = new MemoryStream();
-                thumbnail.CopyTo(ms);
-                thumbBytes = ms.ToArray();
+                VideoName   = videoName,
+                IsScheduled = schedule
+            };
+            return View(model);
+        }
+
+        // ── Save stream (handles both immediate & scheduled) ──────────
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> SaveStream(StreamFormModel model)
+        {
+            ViewBag.IsYouTubeConnected = _ytAuth.IsConnected(UserId);
+
+            if (!ModelState.IsValid)
+                return View("StreamForm", model);
+
+            // Verify video exists on disk
+            var videoDir      = _userData.GetUserVideoDir(UserId);
+            var videoFilePath = Path.Combine(videoDir, model.VideoName);
+            if (!System.IO.File.Exists(videoFilePath))
+            {
+                ModelState.AddModelError("", "❌ El archivo de video no fue encontrado.");
+                return View("StreamForm", model);
+            }
+
+            // Require YouTube connection
+            var accessToken = await _ytAuth.GetValidAccessTokenAsync(UserId);
+            if (accessToken == null)
+                return RedirectToAction("YouTubeLogin", "Auth");
+
+            var tags          = model.GetTagsList();
+            var scheduledTime = model.GetScheduledStartTimeUtc();
+
+            // Validate scheduled time is in the future
+            if (model.IsScheduled && (scheduledTime is null || scheduledTime <= DateTime.UtcNow.AddMinutes(1)))
+            {
+                ModelState.AddModelError("ScheduledStartTimeRaw",
+                    "La hora programada debe ser al menos 1 minuto en el futuro.");
+                return View("StreamForm", model);
             }
 
             try
             {
-                // crear broadcast/stream en YouTube y obtener rtmp & key
-                var (rtmpUrl, streamKey, broadcastId) = await _ytLive.CreateBroadcastAsync(title, description, tagsList);
-
-                // Subir miniatura si se envió
-                if (thumbBytes != null && !string.IsNullOrEmpty(broadcastId))
+                // Read thumbnail bytes
+                byte[]? thumbBytes = null;
+                if (model.Thumbnail is { Length: > 0 })
                 {
-                    await _ytLive.UploadThumbnailAsync(broadcastId, thumbBytes);
+                    using var ms = new MemoryStream();
+                    await model.Thumbnail.CopyToAsync(ms);
+                    thumbBytes = ms.ToArray();
                 }
 
-                var videoPath = Path.Combine("wwwroot/videos", config.Active);
-                var ffmpegPath = Path.Combine(Directory.GetCurrentDirectory(), "ffmpeg", "ffmpeg.exe");
-                var ffprobePath = Path.Combine(Directory.GetCurrentDirectory(), "ffmpeg", "ffprobe.exe");
+                // YouTube requires a scheduledStartTime even for immediate streams
+                var broadcastTime = model.IsScheduled
+                    ? scheduledTime!.Value
+                    : DateTime.UtcNow.AddSeconds(30);
 
-                // Intentar obtener dimensiones del video para escalar y rellenar
-                var dims = ProbeVideoDimensions(videoPath, ffprobePath);
+                // Create YouTube broadcast
+                var (rtmpUrl, streamKey, broadcastId) = await _ytLive.CreateBroadcastAsync(
+                    accessToken,
+                    model.Title,
+                    model.Description,
+                    tags,
+                    model.Privacy,
+                    model.CategoryId,
+                    model.Language,
+                    model.MadeForKids,
+                    broadcastTime);
 
-                // Elegir resolución objetivo según orientación del video
-                int targetW, targetH;
-                if (dims != null && dims.Value.height > dims.Value.width)
+                // Upload thumbnail
+                if (thumbBytes != null)
                 {
-                    // vertical (portrait) -> 9:16 for mobile (short-like)
-                    targetW = 1080; targetH = 1920;
-                }
-                else
-                {
-                    // horizontal (landscape) -> 16:9
-                    targetW = 1920; targetH = 1080;
-                }
-                int scaledW = targetW, scaledH = targetH;
-                int padX = 0, padY = 0;
-
-                if (dims != null)
-                {
-                    var (w, h) = dims.Value;
-
-                    // calcular factor de escala que encaje en target
-                    var scaleFactor = Math.Min((double)targetW / w, (double)targetH / h);
-                    scaledW = MakeEven((int)Math.Round(w * scaleFactor));
-                    scaledH = MakeEven((int)Math.Round(h * scaleFactor));
-
-                    // asegurar al menos 2
-                    if (scaledW <= 0) scaledW = 2;
-                    if (scaledH <= 0) scaledH = 2;
-
-                    padX = (targetW - scaledW) / 2;
-                    padY = (targetH - scaledH) / 2;
-                }
-                else
-                {
-                    // si no se pudo probear, usar un filtro genérico que escala manteniendo aspect
-                    // fallback: usar landscape por defecto
-                    scaledW = 1280; // fallback
-                    scaledH = 720;
-                    padX = (targetW - scaledW) / 2;
-                    padY = (targetH - scaledH) / 2;
+                    try { await _ytLive.UploadThumbnailAsync(accessToken, broadcastId, thumbBytes); }
+                    catch { /* thumbnail errors are non-fatal */ }
                 }
 
-                // construir filtro de video: scale -> pad -> setsar
-                var vfFilter = $"-vf \"scale={scaledW}:{scaledH},pad={targetW}:{targetH}:{padX}:{padY},setsar=1\"";
-
-                var args = $"-re -stream_loop -1 -i \"{videoPath}\" {vfFilter} " +
-                           "-c:v libx264 -preset veryfast -b:v 3000k -pix_fmt yuv420p " +
-                           "-c:a aac -ar 44100 -b:a 128k " +
-                           $"-f flv \"{rtmpUrl}/{streamKey}\"";
-
-                // Start ffmpeg via service so Stop can control it from other controllers
-                _ffmpeg.Start(ffmpegPath, args);
-
-                // Mark platform streaming and save current stream state
-                _status.SetStreaming("YouTube", true);
-
-                var current = new CurrentStream
+                // Build session record
+                var session = new StreamSession
                 {
-                    IsStreaming = true,
-                    Platform = "YouTube",
-                    Title = title,
-                    Description = description,
-                    Tags = tagsList,
-                    VideoPath = $"/videos/{config.Active}",
-                    BroadcastId = broadcastId,
-                    StartTime = DateTime.UtcNow,
-                    RtmpUrl = $"{rtmpUrl}/{streamKey}"
+                    UserId        = UserId,
+                    VideoName     = model.VideoName,
+                    VideoPath     = _userData.GetVideoWebPath(UserId, model.VideoName),
+                    Platform      = model.Platform,
+                    Title         = model.Title,
+                    Description   = model.Description,
+                    Tags          = tags,
+                    Privacy       = model.Privacy,
+                    CategoryId    = model.CategoryId,
+                    Language      = model.Language,
+                    MadeForKids   = model.MadeForKids,
+                    Resolution    = model.Resolution,
+                    Bitrate       = model.Bitrate,
+                    BroadcastId   = broadcastId,
+                    RtmpUrl       = rtmpUrl,
+                    StreamKey     = streamKey,
+                    ScheduledStartTime = scheduledTime
                 };
-                _streamState.Save(current);
+
+                if (!model.IsScheduled)
+                {
+                    // Start FFmpeg immediately
+                    var ffmpegPath = GetFfmpegPath();
+                    var args       = StreamSchedulerService.BuildFfmpegArgs(session, videoFilePath);
+                    _multiStream.Start(session.Id, ffmpegPath, args);
+                    session.IsStreaming    = true;
+                    session.ActualStartTime = DateTime.UtcNow;
+                }
+                else
+                {
+                    // Mark as pending — the scheduler will start it
+                    session.IsPending = true;
+                }
+
+                _sessionStore.UpsertSession(session);
+
+                return RedirectToAction("Index", "Home");
             }
             catch (Exception ex)
             {
-                // log and show message
-                return Content("Error iniciando streaming: " + ex.Message);
+                ModelState.AddModelError("", "❌ " + ex.Message);
+                return View("StreamForm", model);
             }
-
-            return RedirectToAction("Index", "Home"); // ir al panel monitoreo
         }
 
+        // ── Stop a stream from the Videos page ───────────────────────
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult StopStream(string sessionId)
+        {
+            _multiStream.Stop(sessionId);
+
+            var session = _sessionStore.GetSession(UserId, sessionId);
+            if (session != null)
+            {
+                session.IsStreaming = false;
+                session.HasEnded    = true;
+                _sessionStore.UpsertSession(session);
+            }
+
+            return RedirectToAction("Index", "Home");
+        }
+
+        // ── Cancel a scheduled stream ─────────────────────────────────
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult CancelScheduled(string sessionId)
+        {
+            _sessionStore.RemoveSession(UserId, sessionId);
+            return RedirectToAction("Index", "Home");
+        }
+
+        // ── Helpers ──────────────────────────────────────────────────
+
+        private VideoConfig LoadConfig()
+        {
+            var path = _userData.GetVideosConfigPath(UserId);
+            if (!System.IO.File.Exists(path)) return new VideoConfig();
+            try
+            {
+                return JsonSerializer.Deserialize<VideoConfig>(
+                    System.IO.File.ReadAllText(path), JsonOpts) ?? new VideoConfig();
+            }
+            catch { return new VideoConfig(); }
+        }
+
+        private void SaveConfig(VideoConfig config) =>
+            System.IO.File.WriteAllText(
+                _userData.GetVideosConfigPath(UserId),
+                JsonSerializer.Serialize(config, JsonOpts));
+
+        private static string GetFfmpegPath() =>
+            Path.Combine(Directory.GetCurrentDirectory(), "ffmpeg", "ffmpeg.exe");
     }
 }

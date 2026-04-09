@@ -1,161 +1,150 @@
-﻿using LoopWebStream.Models;
+using LoopWebStream.Models;
 using LoopWebStream.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using System.Diagnostics;
-using System.Text.Json;
+using System.Security.Claims;
 
 namespace LoopWebStream.Controllers
 {
     [Authorize]
     public class StreamController : Controller
     {
-        private readonly PlatformStatusService _status;
-        private readonly YouTubeAuthService _youTubeAuth;
-        private readonly FfmpegService _ffmpeg;
-        private readonly StreamStateService _streamState;
+        private readonly SessionStoreService _sessionStore;
+        private readonly MultiStreamService _multiStream;
+        private readonly YouTubeAuthService _ytAuth;
         private readonly YouTubeLiveService _ytLive;
         private readonly YouTubeAnalyticsService _analytics;
-        private readonly StreamingService _streaming;
-        private readonly string _videoFolder = "wwwroot/videos";
-        private readonly string _configFile = "videos.json";
 
-        public StreamController(PlatformStatusService status, YouTubeAuthService youTubeAuth, FfmpegService ffmpeg, StreamStateService streamState, YouTubeLiveService ytLive, YouTubeAnalyticsService analytics, StreamingService streaming)
+        public StreamController(
+            SessionStoreService sessionStore,
+            MultiStreamService multiStream,
+            YouTubeAuthService ytAuth,
+            YouTubeLiveService ytLive,
+            YouTubeAnalyticsService analytics)
         {
-            _status = status;
-            _youTubeAuth = youTubeAuth;
-            _ffmpeg = ffmpeg;
-            _streamState = streamState;
-            _ytLive = ytLive;
-            _analytics = analytics;
-            _streaming = streaming;
+            _sessionStore = sessionStore;
+            _multiStream  = multiStream;
+            _ytAuth       = ytAuth;
+            _ytLive       = ytLive;
+            _analytics    = analytics;
         }
 
-        private VideoConfig LoadConfig()
-        {
-            if (!System.IO.File.Exists(_configFile))
-                return new VideoConfig();
+        private string UserId => User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+            ?? User.Identity?.Name ?? "default";
 
-            var json = System.IO.File.ReadAllText(_configFile);
-            return JsonSerializer.Deserialize<VideoConfig>(json) ?? new VideoConfig();
+        // ── Monitor ───────────────────────────────────────────────────
+
+        public IActionResult Monitor()
+        {
+            var sessions = _sessionStore.GetUserSessions(UserId)
+                .OrderByDescending(s => s.CreatedAt)
+                .ToList();
+
+            ViewBag.IsYouTubeConnected = _ytAuth.IsConnected(UserId);
+            return View(sessions);
         }
 
-        public IActionResult Index()
-        {
-            var platforms = _status.GetAll();
-            var config = LoadConfig();
-            ViewBag.ActiveVideo = config.Active;
-            return View(platforms);
-        }
+        // ── Stop a specific stream ────────────────────────────────────
 
         [HttpPost]
-        public async Task<IActionResult> Start(string name)
+        [ValidateAntiForgeryToken]
+        public IActionResult Stop(string sessionId)
         {
-            var config = LoadConfig();
-            if (string.IsNullOrEmpty(config.Active))
-                return Content("❌ No hay un video activo.");
+            _multiStream.Stop(sessionId);
 
-            if (name == "YouTube")
+            var session = _sessionStore.GetSession(UserId, sessionId);
+            if (session != null)
             {
-                var token = await _youTubeAuth.GetValidAccessTokenAsync();
-                if (token == null)
-                    return RedirectToAction("YouTubeLogin", "Auth");
-
-                var videoRelative = Path.Combine(_videoFolder, config.Active);
-                try
-                {
-                    await _streaming.StartYouTubeAsync(videoRelative, Path.GetFileNameWithoutExtension(config.Active), string.Empty, null, null);
-                }
-                catch (Exception ex)
-                {
-                    return Content("Error iniciando streaming: " + ex.Message);
-                }
+                session.IsStreaming = false;
+                session.HasEnded    = true;
+                _sessionStore.UpsertSession(session);
             }
 
             return RedirectToAction("Monitor");
         }
 
-        [HttpPost]
-        public IActionResult Stop(string name)
-        {
-            // stop via streaming service
-            try
-            {
-                _streaming.StopYouTube();
-            }
-            catch
-            {
-                // ignore
-            }
-
-            _status.SetStreaming(name, false);
-
-            _streamState.Clear();
-
-            return RedirectToAction("Index");
-        }
-
-        public IActionResult Monitor()
-        {
-            var platforms = _status.GetAll();
-            return View(platforms);
-        }
+        // ── AJAX: real-time state of one session ──────────────────────
 
         [HttpGet]
-        public async Task<IActionResult> State()
+        public async Task<IActionResult> State(string? sessionId = null)
         {
-            var state = _streamState.Load();
-            var platformStatuses = _status.GetAll();
+            // If no sessionId → return summary list of active/pending sessions
+            if (string.IsNullOrEmpty(sessionId))
+            {
+                var all = _sessionStore.GetUserSessions(UserId)
+                    .Where(s => s.IsStreaming || s.IsPending)
+                    .OrderByDescending(s => s.ActualStartTime ?? s.ScheduledStartTime)
+                    .Select(s => new
+                    {
+                        sessionId  = s.Id,
+                        title      = s.Title,
+                        platform   = s.Platform,
+                        videoName  = s.VideoName,
+                        isStreaming = s.IsStreaming,
+                        isPending  = s.IsPending,
+                        ffmpegRunning     = _multiStream.IsRunning(s.Id),
+                        scheduledStartTime = s.ScheduledStartTime?.ToString("o"),
+                        actualStartTime    = s.ActualStartTime?.ToString("o")
+                    });
 
+                return Json(all);
+            }
+
+            // Specific session
+            var session = _sessionStore.GetSession(UserId, sessionId);
+            if (session == null) return NotFound();
+
+            // Enrich with live stats
             int? viewers = null;
-            DateTime? actualStart = null;
+            DateTime? liveStart = null;
+            VideoMetrics? metrics = null;
 
-            if (state != null && !string.IsNullOrEmpty(state.BroadcastId))
+            if (!string.IsNullOrEmpty(session.BroadcastId))
             {
                 try
                 {
-                    var stats = await _ytLive.GetLiveStatsAsync(state.BroadcastId);
-                    // stats is a tuple (int? concurrentViewers, DateTime? actualStart)
-                    viewers = stats.concurrentViewers;
-                    actualStart = stats.actualStart;
+                    var token = await _ytAuth.GetValidAccessTokenAsync(UserId);
+                    if (token != null)
+                    {
+                        var stats = await _ytLive.GetLiveStatsAsync(token, session.BroadcastId);
+                        viewers   = stats.concurrentViewers;
+                        liveStart = stats.actualStart;
+                    }
                 }
-                catch
+                catch { /* ignore — polling should keep trying */ }
+
+                try
                 {
-                    // ignore
+                    var token = await _ytAuth.GetValidAccessTokenAsync(UserId);
+                    if (token != null)
+                        metrics = await _analytics.GetVideoMetricsAsync(session.BroadcastId, token);
                 }
+                catch { }
             }
 
-            // fallback to platform status viewers if available
-            if (!viewers.HasValue)
-            {
-                var p = platformStatuses.FirstOrDefault(p => p.Name == "YouTube");
-                if (p != null) viewers = p.Viewers;
-            }
-
-            var startTime = state?.StartTime ?? (actualStart ?? (DateTime?)null);
-            var elapsed = startTime.HasValue ? (DateTime.UtcNow - startTime.Value).TotalSeconds : 0;
-
-            // fetch analytics metrics
-            VideoMetrics? metrics = null;
-            if (!string.IsNullOrEmpty(state?.BroadcastId))
-            {
-                try { metrics = await _analytics.GetVideoMetricsAsync(state.BroadcastId); } catch { }
-            }
+            var startTime    = session.ActualStartTime ?? liveStart;
+            var elapsedSecs  = startTime.HasValue
+                ? (int)(DateTime.UtcNow - startTime.Value).TotalSeconds
+                : 0;
 
             return Json(new
             {
-                isStreaming = state?.IsStreaming ?? false,
-                platform = state?.Platform,
-                title = state?.Title,
-                description = state?.Description,
-                tags = state?.Tags,
-                videoPath = state?.VideoPath,
-                broadcastId = state?.BroadcastId,
+                sessionId      = session.Id,
+                isStreaming    = session.IsStreaming,
+                isPending      = session.IsPending,
+                platform       = session.Platform,
+                title          = session.Title,
+                description    = session.Description,
+                tags           = session.Tags,
+                videoPath      = session.VideoPath,
+                broadcastId    = session.BroadcastId,
+                privacy        = session.Privacy,
                 viewers,
-                startTime = startTime?.ToString("o"),
-                elapsedSeconds = (int)elapsed,
-                ffmpegRunning = _ffmpeg.IsRunning,
-                ffmpegError = _ffmpeg.GetLastLines(200),
+                scheduledStartTime = session.ScheduledStartTime?.ToString("o"),
+                actualStartTime    = (startTime)?.ToString("o"),
+                elapsedSeconds = elapsedSecs,
+                ffmpegRunning  = _multiStream.IsRunning(session.Id),
+                ffmpegError    = _multiStream.GetLastError(session.Id, 200),
                 metrics
             });
         }

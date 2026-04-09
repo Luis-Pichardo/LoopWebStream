@@ -1,82 +1,99 @@
-﻿using LoopWebStream.Models;
-using LoopWebStream.Services; // 👈 para PlatformStatusService
+using LoopWebStream.Models;
+using LoopWebStream.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 using System.Text.Json;
 
 namespace LoopWebStream.Controllers
 {
+    [Authorize]
     public class AuthController : Controller
     {
         private readonly IConfiguration _config;
-        private readonly PlatformStatusService _status; // 👈 inyectamos el servicio
-        private readonly string _tokenFile = "wwwroot/data/youtube_token.json";
+        private readonly YouTubeAuthService _ytAuth;
+        private readonly PlatformStatusService _status;
 
-        public AuthController(IConfiguration config, PlatformStatusService status)
+        public AuthController(IConfiguration config, YouTubeAuthService ytAuth, PlatformStatusService status)
         {
-            _config = config;
-            _status = status;
+            _config  = config;
+            _ytAuth  = ytAuth;
+            _status  = status;
         }
+
+        private string UserId => User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+            ?? User.Identity?.Name ?? "unknown";
+
+        // ── YouTube OAuth flow ────────────────────────────────────────
 
         public IActionResult YouTubeLogin()
         {
-            string clientId = _config["GoogleAuth:ClientId"];
-            string redirectUri = _config["GoogleAuth:RedirectUri"];
-
-            string authorizationUrl =
-                $"{_config["GoogleAuth:AuthUri"]}?client_id={clientId}" +
-                $"&redirect_uri={redirectUri}" +
+            var authUrl =
+                $"{_config["GoogleAuth:AuthUri"]}" +
+                $"?client_id={_config["GoogleAuth:ClientId"]}" +
+                $"&redirect_uri={Uri.EscapeDataString(_config["GoogleAuth:RedirectUri"]!)}" +
                 $"&response_type=code" +
-                $"&scope=https://www.googleapis.com/auth/youtube" +
+                $"&scope={Uri.EscapeDataString("https://www.googleapis.com/auth/youtube")}" +
                 $"&access_type=offline" +
-                $"&prompt=consent";
+                $"&prompt=consent" +
+                $"&state={Uri.EscapeDataString(UserId)}"; // carry userId through OAuth round-trip
 
-            return Redirect(authorizationUrl);
+            return Redirect(authUrl);
         }
 
-        public async Task<IActionResult> YouTubeCallback(string code)
+        [AllowAnonymous] // Google redirects here — cookie may not be sent yet on some proxies
+        public async Task<IActionResult> YouTubeCallback(string code, string? state = null)
         {
-            string clientId = _config["GoogleAuth:ClientId"];
-            string clientSecret = _config["GoogleAuth:ClientSecret"];
-            string redirectUri = _config["GoogleAuth:RedirectUri"];
+            // Prefer the userId from state param; fallback to current identity
+            var userId = (!string.IsNullOrEmpty(state) ? state : null)
+                ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                ?? User.Identity?.Name
+                ?? "unknown";
 
             using var client = new HttpClient();
-            var tokenRequest = new FormUrlEncodedContent(new[]
+            var tokenReq = new FormUrlEncodedContent(new[]
             {
-                new KeyValuePair<string, string>("code", code),
-                new KeyValuePair<string, string>("client_id", clientId),
-                new KeyValuePair<string, string>("client_secret", clientSecret),
-                new KeyValuePair<string, string>("redirect_uri", redirectUri),
-                new KeyValuePair<string, string>("grant_type", "authorization_code")
+                new KeyValuePair<string, string>("code",          code),
+                new KeyValuePair<string, string>("client_id",     _config["GoogleAuth:ClientId"]!),
+                new KeyValuePair<string, string>("client_secret", _config["GoogleAuth:ClientSecret"]!),
+                new KeyValuePair<string, string>("redirect_uri",  _config["GoogleAuth:RedirectUri"]!),
+                new KeyValuePair<string, string>("grant_type",    "authorization_code")
             });
 
-            var response = await client.PostAsync(_config["GoogleAuth:TokenUri"], tokenRequest);
-            var json = await response.Content.ReadAsStringAsync();
+            var resp = await client.PostAsync(_config["GoogleAuth:TokenUri"], tokenReq);
+            var json = await resp.Content.ReadAsStringAsync();
 
-            // ✅ validación de error
-            if (!response.IsSuccessStatusCode)
-            {
+            if (!resp.IsSuccessStatusCode)
                 return Content("❌ Error al obtener token de YouTube: " + json);
-            }
 
-            var tokenData = JsonSerializer.Deserialize<YoutubeToken>(json);
-            if (tokenData != null)
-            {
-                tokenData.ObtainedAt = DateTime.UtcNow;
+            var token = JsonSerializer.Deserialize<YoutubeToken>(json,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
 
-                // Crear carpeta si no existe
-                var dir = Path.GetDirectoryName(_tokenFile);
-                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+            if (token == null)
+                return Content("❌ Token de YouTube inválido.");
 
-                // Guardar en JSON
-                System.IO.File.WriteAllText(_tokenFile,
-                    JsonSerializer.Serialize(tokenData, new JsonSerializerOptions { WriteIndented = true }));
+            token.ObtainedAt = DateTime.UtcNow;
+            _ytAuth.SaveToken(userId, token);
+            _status.SetConnected("YouTube", true);
 
-                // ✅ marcar YouTube como conectado
-                _status.SetConnected("YouTube", true);
-            }
-
-            // ✅ redirigir al Home para ver el botón en verde
             return RedirectToAction("Index", "Home");
+        }
+
+        // ── Disconnect ────────────────────────────────────────────────
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult DisconnectYouTube()
+        {
+            var path = HttpContext.RequestServices
+                .GetRequiredService<UserDataService>()
+                .GetYouTubeTokenPath(UserId);
+
+            if (System.IO.File.Exists(path))
+                System.IO.File.Delete(path);
+
+            _status.SetConnected("YouTube", false);
+            return RedirectToAction("Monitor", "Stream");
         }
     }
 }

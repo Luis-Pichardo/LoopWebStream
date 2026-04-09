@@ -1,0 +1,377 @@
+@model LoopWebStream.Models.StreamFormModel
+
+@{
+    bool isScheduled = Model.IsScheduled;
+    ViewData["Title"] = isScheduled ? "Programar transmisión" : "Iniciar transmisión";
+}
+
+<style>
+    .form-section {
+        background: rgba(255,255,255,0.02);
+        border: 1px solid rgba(255,255,255,0.06);
+        border-radius: 12px;
+        padding: 22px 24px;
+        margin-bottom: 18px;
+    }
+    .form-section h6 {
+        color: #7ad7ff;
+        font-size: 0.75rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        margin-bottom: 16px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+    .form-label { color: rgba(255,255,255,0.75); font-size: 0.85rem; margin-bottom: 5px; }
+    .form-control, .form-select {
+        background: rgba(255,255,255,0.04);
+        border: 1px solid rgba(255,255,255,0.1);
+        color: #e6eef6;
+        border-radius: 8px;
+    }
+    .form-control:focus, .form-select:focus {
+        background: rgba(255,255,255,0.06);
+        border-color: rgba(122,215,255,0.4);
+        color: #e6eef6;
+        box-shadow: 0 0 0 0.15rem rgba(122,215,255,0.12);
+    }
+    .form-select option { background: #0b1f3a; color: #e6eef6; }
+    textarea.form-control { resize: vertical; min-height: 90px; }
+    .char-count { font-size: 0.72rem; color: rgba(255,255,255,0.35); text-align: right; margin-top: 3px; }
+    .tag-hint { font-size: 0.72rem; color: rgba(255,255,255,0.35); margin-top: 3px; }
+    .form-check-input {
+        background-color: rgba(255,255,255,0.06);
+        border-color: rgba(255,255,255,0.2);
+        width: 1.2em; height: 1.2em;
+    }
+    .form-check-input:checked {
+        background-color: #7ad7ff;
+        border-color: #7ad7ff;
+    }
+    .form-check-label { color: rgba(255,255,255,0.75); font-size: 0.85rem; }
+    .kids-warning {
+        background: rgba(255,200,60,0.08);
+        border: 1px solid rgba(255,200,60,0.2);
+        border-radius: 8px;
+        padding: 10px 14px;
+        font-size: 0.78rem;
+        color: rgba(255,210,80,0.85);
+        margin-top: 8px;
+    }
+    .upload-zone {
+        border: 1px dashed rgba(122,215,255,0.2);
+        border-radius: 10px;
+        padding: 16px;
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+    .upload-zone:hover { border-color: rgba(122,215,255,0.4); background: rgba(122,215,255,0.03); }
+    .quality-option {
+        display: flex; align-items: center; gap: 10px;
+        background: rgba(255,255,255,0.02);
+        border: 1px solid rgba(255,255,255,0.07);
+        border-radius: 8px; padding: 10px 14px; cursor: pointer;
+        transition: all 0.2s; flex: 1;
+    }
+    .quality-option:has(input:checked) {
+        border-color: rgba(122,215,255,0.35);
+        background: rgba(122,215,255,0.07);
+    }
+    .quality-option input[type=radio] { accent-color: #7ad7ff; }
+    .quality-label-main { font-size: 0.9rem; font-weight: 500; color: #e6eef6; }
+    .quality-label-sub  { font-size: 0.72rem; color: rgba(255,255,255,0.45); }
+    .btn-submit {
+        background: linear-gradient(90deg,
+            @(isScheduled ? "#3b82f6, #1d4ed8" : "#22c55e, #16a34a"));
+        border: none;
+        color: white;
+        border-radius: 10px;
+        padding: 0.6rem 2rem;
+        font-size: 1rem;
+        font-weight: 600;
+        transition: all 0.2s;
+    }
+    .btn-submit:hover { opacity: 0.9; transform: translateY(-1px); color: white; }
+    .btn-cancel {
+        background: rgba(255,255,255,0.04);
+        border: 1px solid rgba(255,255,255,0.1);
+        color: rgba(255,255,255,0.6);
+        border-radius: 10px;
+        padding: 0.6rem 1.4rem;
+        transition: all 0.2s;
+    }
+    .btn-cancel:hover { color: #e6eef6; border-color: rgba(255,255,255,0.2); }
+    .video-badge {
+        background: rgba(122,215,255,0.08);
+        border: 1px solid rgba(122,215,255,0.2);
+        color: #7ad7ff;
+        padding: 6px 14px;
+        border-radius: 20px;
+        font-size: 0.82rem;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .not-connected-warn {
+        background: rgba(255,100,80,0.08);
+        border: 1px solid rgba(255,100,80,0.2);
+        border-radius: 10px;
+        padding: 14px 18px;
+        color: rgba(255,150,130,0.9);
+        font-size: 0.85rem;
+        margin-bottom: 16px;
+    }
+    .schedule-section { display: @(isScheduled ? "block" : "none"); }
+</style>
+
+<div class="container py-5" style="max-width: 780px;">
+
+    <div class="mb-4">
+        <a href="/Videos" class="btn btn-cancel mb-3">
+            <i class="bi bi-arrow-left me-1"></i>Volver a Videos
+        </a>
+        <div class="d-flex align-items-center gap-3 flex-wrap">
+            <h1 class="h3 mb-0">
+                <span class="accent">@(isScheduled ? "Programar" : "Transmitir")</span>
+            </h1>
+            <span class="video-badge">
+                <i class="bi bi-film"></i>@Model.VideoName
+            </span>
+        </div>
+        <small class="text-muted">
+            @(isScheduled
+                ? "Configura la transmisión y selecciona cuándo comenzará automáticamente."
+                : "Configura la transmisión y se iniciará de inmediato.")
+        </small>
+    </div>
+
+    @if (ViewBag.IsYouTubeConnected != true)
+    {
+        <div class="not-connected-warn">
+            <i class="bi bi-exclamation-triangle me-2"></i>
+            No has conectado tu cuenta de YouTube.
+            <a href="/Auth/YouTubeLogin" class="ms-2" style="color:#ffb3a0;">Conectar ahora →</a>
+        </div>
+    }
+
+    @if (!ViewData.ModelState.IsValid)
+    {
+        <div class="not-connected-warn">
+            <i class="bi bi-x-circle me-2"></i>
+            @Html.ValidationSummary(false, "", new { @class = "mb-0" })
+        </div>
+    }
+
+    <form asp-action="SaveStream" method="post" enctype="multipart/form-data">
+        @Html.AntiForgeryToken()
+        <input type="hidden" asp-for="VideoName" />
+        <input type="hidden" asp-for="Platform" />
+        <input type="hidden" asp-for="IsScheduled" />
+
+        <!-- ── Basic info ──────────────────────────────────────── -->
+        <div class="form-section">
+            <h6><i class="bi bi-info-circle me-2"></i>Información básica</h6>
+
+            <div class="mb-3">
+                <label asp-for="Title" class="form-label">Título <span style="color:#ff7a7a;">*</span></label>
+                <input asp-for="Title" class="form-control" maxlength="100"
+                       placeholder="Título de tu transmisión en vivo"
+                       oninput="updateCount(this,'titleCount',100)" />
+                <div class="char-count"><span id="titleCount">0</span>/100</div>
+                <span asp-validation-for="Title" class="text-danger small"></span>
+            </div>
+
+            <div class="mb-3">
+                <label asp-for="Description" class="form-label">Descripción</label>
+                <textarea asp-for="Description" class="form-control" rows="4" maxlength="5000"
+                          placeholder="Describe tu transmisión, incluye links, redes sociales, etc."
+                          oninput="updateCount(this,'descCount',5000)"></textarea>
+                <div class="char-count"><span id="descCount">0</span>/5000</div>
+            </div>
+
+            <div class="mb-0">
+                <label asp-for="TagsRaw" class="form-label">Etiquetas</label>
+                <input asp-for="TagsRaw" class="form-control"
+                       placeholder="gaming, música, tutorial, entretenimiento" />
+                <div class="tag-hint"><i class="bi bi-tag me-1"></i>Separadas por coma · Máximo 15 etiquetas</div>
+            </div>
+        </div>
+
+        <!-- ── Visibility & audience ───────────────────────────── -->
+        <div class="form-section">
+            <h6><i class="bi bi-shield me-2"></i>Visibilidad y audiencia</h6>
+
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label asp-for="Privacy" class="form-label">Privacidad</label>
+                    <select asp-for="Privacy" class="form-select">
+                        <option value="public">🌍 Público</option>
+                        <option value="unlisted">🔗 No listado</option>
+                        <option value="private">🔒 Privado</option>
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label asp-for="CategoryId" class="form-label">Categoría</label>
+                    <select asp-for="CategoryId" class="form-select">
+                        <option value="1">Cine y animación</option>
+                        <option value="10">Música</option>
+                        <option value="15">Mascotas y animales</option>
+                        <option value="17">Deportes</option>
+                        <option value="20">Videojuegos</option>
+                        <option value="22" selected>Personas y blogs</option>
+                        <option value="23">Comedia</option>
+                        <option value="24">Entretenimiento</option>
+                        <option value="25">Noticias y política</option>
+                        <option value="26">Estilo de vida</option>
+                        <option value="27">Educación</option>
+                        <option value="28">Ciencia y tecnología</option>
+                        <option value="29">ONGs y activismo</option>
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label asp-for="Language" class="form-label">Idioma</label>
+                    <select asp-for="Language" class="form-select">
+                        <option value="es">🇪🇸 Español</option>
+                        <option value="en">🇺🇸 English</option>
+                        <option value="pt">🇧🇷 Português</option>
+                        <option value="fr">🇫🇷 Français</option>
+                        <option value="de">🇩🇪 Deutsch</option>
+                        <option value="it">🇮🇹 Italiano</option>
+                        <option value="ja">🇯🇵 日本語</option>
+                        <option value="ko">🇰🇷 한국어</option>
+                        <option value="zh">🇨🇳 中文</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="mt-3">
+                <div class="form-check">
+                    <input asp-for="MadeForKids" class="form-check-input" type="checkbox"
+                           id="madeForKids" onchange="toggleKidsWarning(this.checked)" />
+                    <label class="form-check-label" for="madeForKids">
+                        Contenido dirigido a niños
+                    </label>
+                </div>
+                <div id="kidsWarning" class="kids-warning" style="display:none;">
+                    <i class="bi bi-exclamation-triangle me-1"></i>
+                    Al marcar esto, YouTube desactivará los comentarios, el chat y las notificaciones personalizadas en este video. Asegúrate de que el contenido esté realmente dirigido a menores.
+                </div>
+            </div>
+        </div>
+
+        <!-- ── Thumbnail ───────────────────────────────────────── -->
+        <div class="form-section">
+            <h6><i class="bi bi-image me-2"></i>Miniatura personalizada</h6>
+            <div class="upload-zone" onclick="document.getElementById('thumbnail').click()">
+                <div class="d-flex align-items-center gap-3">
+                    <i class="bi bi-image" style="font-size:2rem; color:rgba(122,215,255,0.5);"></i>
+                    <div>
+                        <div style="color:rgba(255,255,255,0.7); font-size:0.88rem;">
+                            Haz clic para seleccionar imagen
+                        </div>
+                        <div style="color:rgba(255,255,255,0.35); font-size:0.75rem;">
+                            JPG, PNG o GIF · Relación 16:9 recomendada · Máx. 2 MB
+                        </div>
+                    </div>
+                </div>
+                <div id="thumbName" class="mt-2" style="color:#7ad7ff; font-size:0.8rem; display:none;"></div>
+            </div>
+            <input asp-for="Thumbnail" id="thumbnail" type="file" accept="image/*" style="display:none;"
+                   onchange="showThumbName(this)" />
+        </div>
+
+        <!-- ── Quality ─────────────────────────────────────────── -->
+        <div class="form-section">
+            <h6><i class="bi bi-sliders me-2"></i>Calidad de video</h6>
+
+            <div class="mb-3">
+                <label class="form-label d-block mb-2">Resolución</label>
+                <div class="d-flex gap-2">
+                    <label class="quality-option">
+                        <input type="radio" asp-for="Resolution" value="720p" />
+                        <div>
+                            <div class="quality-label-main">720p</div>
+                            <div class="quality-label-sub">HD · menor consumo</div>
+                        </div>
+                    </label>
+                    <label class="quality-option">
+                        <input type="radio" asp-for="Resolution" value="1080p" />
+                        <div>
+                            <div class="quality-label-main">1080p</div>
+                            <div class="quality-label-sub">Full HD · recomendado</div>
+                        </div>
+                    </label>
+                </div>
+            </div>
+
+            <div>
+                <label asp-for="Bitrate" class="form-label">
+                    Bitrate de video: <strong id="bitrateLabel" style="color:#7ad7ff;">3000 kbps</strong>
+                </label>
+                <input asp-for="Bitrate" type="range" class="form-range" min="1000" max="8000" step="500"
+                       oninput="document.getElementById('bitrateLabel').textContent=this.value+' kbps'"
+                       style="accent-color:#7ad7ff;" />
+                <div class="d-flex justify-content-between tag-hint">
+                    <span>1000 kbps (bajo)</span>
+                    <span>8000 kbps (máximo)</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- ── Schedule (only shown when IsScheduled=true) ──────── -->
+        <div class="form-section schedule-section">
+            <h6><i class="bi bi-calendar-event me-2"></i>Hora de inicio programada</h6>
+            <div>
+                <label asp-for="ScheduledStartTimeRaw" class="form-label">
+                    Fecha y hora de inicio
+                </label>
+                <input asp-for="ScheduledStartTimeRaw" type="datetime-local" class="form-control"
+                       style="color-scheme: dark;" />
+                <span asp-validation-for="ScheduledStartTimeRaw" class="text-danger small"></span>
+                <div class="tag-hint mt-1">
+                    <i class="bi bi-info-circle me-1"></i>
+                    El stream arrancará automáticamente sin que tengas que hacer nada.
+                    Asegúrate de que el servidor esté corriendo en ese momento.
+                </div>
+            </div>
+        </div>
+
+        <!-- ── Actions ─────────────────────────────────────────── -->
+        <div class="d-flex gap-3 align-items-center flex-wrap">
+            <button type="submit" class="btn btn-submit">
+                <i class="bi bi-@(isScheduled ? "calendar-check" : "broadcast") me-2"></i>
+                @(isScheduled ? "Programar transmisión" : "Iniciar transmisión ahora")
+            </button>
+            <a href="/Videos" class="btn btn-cancel">Cancelar</a>
+        </div>
+    </form>
+</div>
+
+@section Scripts {
+<script>
+    function updateCount(el, countId, max) {
+        document.getElementById(countId).textContent = el.value.length;
+    }
+    function toggleKidsWarning(checked) {
+        document.getElementById('kidsWarning').style.display = checked ? 'block' : 'none';
+    }
+    function showThumbName(input) {
+        const el = document.getElementById('thumbName');
+        if (input.files.length > 0) {
+            el.textContent = '📎 ' + input.files[0].name;
+            el.style.display = 'block';
+        }
+    }
+    // Initialize char counts
+    document.addEventListener('DOMContentLoaded', function () {
+        const title = document.querySelector('[name="Title"]');
+        const desc  = document.querySelector('[name="Description"]');
+        if (title) updateCount(title, 'titleCount', 100);
+        if (desc)  updateCount(desc,  'descCount',  5000);
+        // Initialize bitrate label
+        const br = document.querySelector('[name="Bitrate"]');
+        if (br) document.getElementById('bitrateLabel').textContent = br.value + ' kbps';
+    });
+</script>
+}

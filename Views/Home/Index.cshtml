@@ -1,286 +1,439 @@
-﻿@model List<LoopWebStream.Models.PlatformStatus>
-@using LoopWebStream.Models
+@model List<LoopWebStream.Models.StreamSession>
 
 @{
     ViewData["Title"] = "Panel de Streaming";
+    bool hasStreams = Model != null && Model.Any();
 }
 
-<! -- Styles and layout for a dark bluish theme -->
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
 <style>
-    body {
-        background: linear-gradient(180deg,#071029 0%, #0b2540 100%);
-        color: #e6eef6;
-        min-height: 100vh;
-    }
     .card-dark {
         background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.02));
         border: 1px solid rgba(255,255,255,0.04);
         color: #e6eef6;
     }
-    .accent {
-        color: #7ad7ff;
-    }
     .metric-card {
         background: rgba(255,255,255,0.02);
-        border: 1px solid rgba(255,255,255,0.03);
+        border: 1px solid rgba(255,255,255,0.04);
+        border-radius: 9px;
     }
     .btn-end {
-        background: linear-gradient(90deg,#ff6b6b,#ff4d4d);
-        color: white;
-        border: none;
+        background: linear-gradient(90deg, #ff6b6b, #ff4d4d);
+        color: white; border: none;
+        transition: all 0.2s;
     }
+    .btn-end:hover { opacity: 0.88; color: white; }
     .btn-secondary-custom {
-        background: rgba(255,255,255,0.03);
-        border: 1px solid rgba(255,255,255,0.06);
+        background: rgba(255,255,255,0.04);
+        border: 1px solid rgba(255,255,255,0.07);
         color: #cfefff;
     }
     .badge-live { background: linear-gradient(90deg,#ff7a59,#ffb86b); color: #08101a; }
+    .badge-pending {
+        background: rgba(99,102,241,0.2);
+        border: 1px solid rgba(99,102,241,0.35);
+        color: #a5b4fc;
+        font-size: 0.7rem;
+        padding: 0.2rem 0.55rem;
+        border-radius: 5px;
+    }
 
-    /* Make muted text and list items visible on dark background */
-    .text-muted { color: rgba(255,255,255,0.65) !important; }
-    .list-group-item { color: #e6eef6 !important; background: transparent !important; border: none !important; }
+    /* ── Session selector tabs ── */
+    .session-tab {
+        background: rgba(255,255,255,0.02);
+        border: 1px solid rgba(255,255,255,0.07);
+        border-radius: 10px;
+        padding: 10px 14px;
+        cursor: pointer;
+        transition: all 0.2s;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        text-decoration: none;
+        color: rgba(255,255,255,0.6);
+        font-size: 0.82rem;
+        min-width: 0;
+    }
+    .session-tab:hover {
+        border-color: rgba(122,215,255,0.2);
+        color: #e6eef6;
+    }
+    .session-tab.active-tab {
+        background: rgba(122,215,255,0.07);
+        border-color: rgba(122,215,255,0.3);
+        color: #e6eef6;
+    }
+    .session-tab .tab-title {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 160px;
+    }
+    .dot-live { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; animation: pulse 1.5s infinite; flex-shrink: 0; }
+    .dot-pending { width: 8px; height: 8px; border-radius: 50%; background: #6366f1; flex-shrink: 0; }
+    @@keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:.4;} }
+
+    /* ── Empty state ── */
+    .empty-panel {
+        display: flex; align-items: center; justify-content: center;
+        min-height: 340px;
+        background: rgba(255,255,255,0.01);
+        border-radius: 10px;
+        border: 1px dashed rgba(255,255,255,0.06);
+    }
 </style>
 
 <div class="container py-5">
+
+    <!-- Header -->
     <div class="d-flex justify-content-between align-items-center mb-4">
         <div>
             <h1 class="h3 mb-0"><span class="accent">Loop</span> WebStream</h1>
             <small class="text-muted">Panel de control · Transmisiones en vivo</small>
         </div>
-        <div>
-            <a class="btn btn-secondary-custom btn-sm" href="/Videos">Administrar Videos</a>
-            <a class="btn btn-secondary-custom btn-sm ms-2" href="/Stream/Monitor">Monitor</a>
-        </div>
+        <a class="btn btn-secondary-custom btn-sm" href="/Videos">
+            <i class="bi bi-plus-circle me-1"></i>Nueva transmisión
+        </a>
     </div>
 
-    <div class="row g-4">
-        <div class="col-lg-8">
-            <div class="card card-dark shadow-sm p-3">
-                <div class="row g-3">
-                    <div class="col-md-7">
-                        @{ var current = ViewBag.CurrentStream as CurrentStream; }
-                        @if (current != null && current.IsStreaming)
-                        {
-                            <div class="position-relative">
-                                <video id="livePreview" class="w-100 rounded" controls autoplay muted loop style="background:#000; max-height:420px; object-fit:cover;">
-                                    <source src="@current.VideoPath" type="video/mp4" />
-                                </video>
-                                <span class="badge badge-live position-absolute" style="top:12px; left:12px; padding:.5rem .75rem;">EN VIVO</span>
-                            </div>
-                        }
-                        else
-                        {
-                            <div class="d-flex align-items-center justify-content-center" style="height:320px; background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.005)); border-radius:.5rem;">
-                                <div class="text-center">
-                                    <h4 class="mb-2">No hay transmisión activa</h4>
-                                    <p class="text-muted">Activa un video desde la sección de Videos y luego inicia la transmisión.</p>
-                                    <a class="btn btn-outline-light" href="/Videos">Ir a Videos</a>
-                                </div>
-                            </div>
-                        }
-                    </div>
-
-                    <div class="col-md-5">
-                        <div class="d-flex flex-column h-100 justify-content-between">
-                            <div>
-                                <h4 id="streamTitle">@current?.Title ?? "-"</h4>
-                                <p id="streamDescription" class="small text-muted">@current?.Description ?? "-"</p>
-
-                                <div class="mb-3">
-                                    <div class="small text-muted">Etiquetas</div>
-                                    <div>
-                                        @if (current?.Tags != null && current.Tags.Any())
-                                        {
-                                            foreach (var t in current.Tags)
-                                            {
-                                                <span class="badge bg-secondary me-1">@t</span>
-                                            }
-                                        }
-                                        else
-                                        {
-                                            <span class="text-muted">-</span>
-                                        }
-                                    </div>
-                                </div>
-
-                                <div class="d-flex gap-2 mb-3">
-                                    <div class="metric-card p-2 text-center rounded w-50">
-                                        <div class="small text-muted">Viewers</div>
-                                        <div id="streamViewers" class="h5">-</div>
-                                    </div>
-                                    <div class="metric-card p-2 text-center rounded w-50">
-                                        <div class="small text-muted">Duración</div>
-                                        <div id="streamElapsed" class="h5">00:00:00</div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="mt-2">
-                                @if (current != null && current.IsStreaming)
-                                {
-                                    <form id="endStreamForm" asp-controller="Stream" asp-action="Stop" method="post" onsubmit="return confirm('¿Terminar la transmisión?')">
-                                        <input type="hidden" name="name" value="@current.Platform" />
-                                        <button type="submit" class="btn btn-end w-100 py-2">🚫 Terminar transmisión</button>
-                                    </form>
-                                }
-
-                                <button id="showLogsBtnSmall" class="btn btn-secondary-custom w-100 mt-2">Ver logs FFmpeg</button>
-                                <div id="ffmpegLogsSmall" style="white-space:pre-wrap; max-height:220px; overflow:auto; display:none; margin-top:8px; background:#041020; color:#bfefff; padding:10px; border-radius:6px;"></div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <hr class="my-3" />
-
-                <div class="row">
-                    <div class="col-md-4">
-                        <div class="card metric-card p-3">
-                            <div class="small text-muted">Total Views</div>
-                            <div id="metricViews" class="h5 text-muted">-</div>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="card metric-card p-3">
-                            <div class="small text-muted">Concurrent Viewers</div>
-                            <div id="metricConcurrent" class="h5 text-muted">-</div>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="card metric-card p-3">
-                            <div class="small text-muted">Likes</div>
-                            <div id="metricLikes" class="h5 text-muted">-</div>
-                        </div>
-                    </div>
-                </div>
-
-            </div>
-
-            <div class="card card-dark shadow-sm mt-4 p-3">
-                <h5 class="mb-3">Actividad reciente</h5>
-                <canvas id="viewsChart" height="100"></canvas>
+    @if (!hasStreams)
+    {
+        <!-- No active streams -->
+        <div class="empty-panel">
+            <div class="text-center">
+                <i class="bi bi-broadcast" style="font-size:3rem; color:rgba(122,215,255,0.25);"></i>
+                <h4 class="mt-3 mb-1" style="color:rgba(255,255,255,0.5);">Sin transmisiones activas</h4>
+                <p class="text-muted mb-3 small">Ve a Videos para iniciar o programar una transmisión.</p>
+                <a href="/Videos" class="btn btn-secondary-custom">
+                    <i class="bi bi-collection-play me-1"></i>Ir a Videos
+                </a>
             </div>
         </div>
-
-        <div class="col-lg-4">
-            <div class="card card-dark shadow-sm p-3 mb-3">
-                <h5>Plataformas</h5>
-                <hr />
-                @foreach (var platform in Model)
+    }
+    else
+    {
+        <!-- Session tabs (only shown if more than 1) -->
+        @if (Model!.Count > 1)
+        {
+            <div class="d-flex gap-2 flex-wrap mb-4" id="sessionTabs">
+                @for (int i = 0; i < Model.Count; i++)
                 {
-                    <div class="d-flex justify-content-between align-items-center mb-2">
-                        <div>
-                            <strong>@platform.Name</strong>
-                            <div><small class="text-muted">@(platform.IsConnected ? "Conectada" : "No conectada")</small></div>
+                    var s = Model[i];
+                    <a href="#" class="session-tab @(i == 0 ? "active-tab" : "")"
+                       data-session="@s.Id" onclick="selectSession('@s.Id', this); return false;">
+                        <div class="@(s.IsStreaming ? "dot-live" : "dot-pending")"></div>
+                        <span class="tab-title">@s.Title</span>
+                        <small style="opacity:.55; flex-shrink:0;">@s.Platform</small>
+                    </a>
+                }
+            </div>
+        }
+
+        <!-- Active session detail -->
+        <div class="row g-4">
+            <div class="col-lg-8">
+                <div class="card card-dark shadow-sm p-3">
+                    <div class="row g-3">
+                        <!-- Video preview -->
+                        <div class="col-md-7">
+                            <div id="previewContainer">
+                                @{
+                                    var first = Model.First();
+                                }
+                                @if (first.IsStreaming && !string.IsNullOrEmpty(first.VideoPath))
+                                {
+                                    <div class="position-relative">
+                                        <video id="livePreview" class="w-100 rounded" controls autoplay muted loop
+                                               style="background:#000; max-height:420px; object-fit:cover;">
+                                            <source id="previewSrc" src="@first.VideoPath" type="video/mp4" />
+                                        </video>
+                                        <span class="badge badge-live position-absolute"
+                                              style="top:12px; left:12px; padding:.5rem .75rem;">
+                                            <i class="bi bi-record-circle-fill me-1"></i>EN VIVO
+                                        </span>
+                                    </div>
+                                }
+                                else if (first.IsPending)
+                                {
+                                    <div class="d-flex align-items-center justify-content-center"
+                                         style="height:280px; background:rgba(99,102,241,0.04); border-radius:.5rem; border:1px solid rgba(99,102,241,0.15);">
+                                        <div class="text-center">
+                                            <i class="bi bi-clock" style="font-size:2.5rem; color:rgba(165,180,252,0.5);"></i>
+                                            <h5 class="mt-3 mb-1" style="color:#a5b4fc;">Transmisión programada</h5>
+                                            <p class="text-muted small mb-0">
+                                                Inicio: <span id="scheduledTime">
+                                                    @(first.ScheduledStartTime?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") ?? "-")
+                                                </span>
+                                            </p>
+                                        </div>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="d-flex align-items-center justify-content-center"
+                                         style="height:280px; background:rgba(255,255,255,0.01); border-radius:.5rem;">
+                                        <div class="text-center">
+                                            <i class="bi bi-broadcast" style="font-size:2.5rem; color:rgba(122,215,255,0.25);"></i>
+                                            <p class="text-muted mt-2 mb-0">Sin previsualización</p>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
                         </div>
-                        <div>
-                            @if (platform.IsStreaming)
+
+                        <!-- Stream info -->
+                        <div class="col-md-5">
+                            <div class="d-flex flex-column h-100 justify-content-between">
+                                <div>
+                                    <h4 id="streamTitle" class="mb-1">@first.Title</h4>
+                                    <p id="streamDescription" class="small text-muted">@first.Description</p>
+
+                                    <div class="mb-3">
+                                        <div class="small text-muted mb-1">Etiquetas</div>
+                                        <div id="streamTags">
+                                            @if (first.Tags?.Any() == true)
+                                            {
+                                                foreach (var t in first.Tags)
+                                                {
+                                                    <span class="badge bg-secondary me-1">@t</span>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted small">-</span>
+                                            }
+                                        </div>
+                                    </div>
+
+                                    <div class="d-flex gap-2 mb-3">
+                                        <div class="metric-card p-2 text-center rounded w-50">
+                                            <div class="small text-muted">Viewers</div>
+                                            <div id="streamViewers" class="h5 mb-0">-</div>
+                                        </div>
+                                        <div class="metric-card p-2 text-center rounded w-50">
+                                            <div class="small text-muted">Duración</div>
+                                            <div id="streamElapsed" class="h5 mb-0">00:00:00</div>
+                                        </div>
+                                    </div>
+
+                                    <div class="d-flex gap-2 mb-2">
+                                        <div class="metric-card p-2 text-center rounded flex-fill">
+                                            <div class="small text-muted">Views</div>
+                                            <div id="metricViews" class="fw-bold">-</div>
+                                        </div>
+                                        <div class="metric-card p-2 text-center rounded flex-fill">
+                                            <div class="small text-muted">Likes</div>
+                                            <div id="metricLikes" class="fw-bold">-</div>
+                                        </div>
+                                        <div class="metric-card p-2 text-center rounded flex-fill">
+                                            <div class="small text-muted">Plataforma</div>
+                                            <div id="metricPlatform" class="fw-bold" style="color:#7ad7ff;">
+                                                @first.Platform
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="mt-2">
+                                    @if (first.IsStreaming)
+                                    {
+                                        <form asp-action="StopStream" method="post"
+                                              onsubmit="return confirm('¿Terminar esta transmisión?')">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" id="stopSessionId" name="sessionId" value="@first.Id" />
+                                            <button type="submit" class="btn btn-end w-100 py-2">
+                                                <i class="bi bi-stop-circle me-1"></i>Terminar transmisión
+                                            </button>
+                                        </form>
+                                    }
+                                    else if (first.IsPending)
+                                    {
+                                        <form asp-controller="Videos" asp-action="CancelScheduled" method="post"
+                                              onsubmit="return confirm('¿Cancelar la transmisión programada?')">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="sessionId" value="@first.Id" />
+                                            <button type="submit" class="btn btn-secondary-custom w-100 py-2">
+                                                <i class="bi bi-calendar-x me-1"></i>Cancelar programación
+                                            </button>
+                                        </form>
+                                    }
+                                    <button id="showLogsBtnSmall" class="btn btn-secondary-custom w-100 mt-2"
+                                            style="display:none;">
+                                        <i class="bi bi-terminal me-1"></i>Ver logs FFmpeg
+                                    </button>
+                                    <div id="ffmpegLogsSmall"
+                                         style="white-space:pre-wrap; max-height:180px; overflow:auto; display:none;
+                                                margin-top:8px; background:#041020; color:#bfefff;
+                                                padding:10px; border-radius:6px; font-size:0.72rem;"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Activity chart -->
+                <div class="card card-dark shadow-sm mt-4 p-3">
+                    <h5 class="mb-3">Actividad de viewers</h5>
+                    <canvas id="viewsChart" height="80"></canvas>
+                </div>
+            </div>
+
+            <!-- Platforms / sessions sidebar -->
+            <div class="col-lg-4">
+                <div class="card card-dark shadow-sm p-3 mb-3">
+                    <h5 class="mb-3">Transmisiones activas</h5>
+                    @foreach (var s in Model!)
+                    {
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <div class="min-w-0">
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="@(s.IsStreaming ? "dot-live" : "dot-pending")"></div>
+                                    <strong class="text-truncate" style="max-width:140px;" title="@s.Title">
+                                        @s.Title
+                                    </strong>
+                                </div>
+                                <small class="text-muted d-block ps-4">@s.Platform</small>
+                                @if (s.IsPending && s.ScheduledStartTime.HasValue)
+                                {
+                                    <small class="text-muted d-block ps-4">
+                                        <i class="bi bi-clock me-1"></i>
+                                        @s.ScheduledStartTime.Value.ToLocalTime().ToString("HH:mm dd/MM")
+                                    </small>
+                                }
+                            </div>
+                            @if (s.IsStreaming)
                             {
                                 <span class="badge badge-live">En vivo</span>
                             }
+                            else
+                            {
+                                <span class="badge-pending">Programada</span>
+                            }
                         </div>
-                    </div>
-                }
+                    }
+                </div>
             </div>
         </div>
-    </div>
+    }
 </div>
 
 @section Scripts {
 <script>
-    // Poll state and update UI
+    var activeSessionId = '@(hasStreams ? Model!.First().Id : "")';
+
+    function selectSession(sessionId, tabEl) {
+        activeSessionId = sessionId;
+        document.querySelectorAll('.session-tab').forEach(t => t.classList.remove('active-tab'));
+        if (tabEl) tabEl.classList.add('active-tab');
+        // Update stop form hidden input
+        var stopInput = document.getElementById('stopSessionId');
+        if (stopInput) stopInput.value = sessionId;
+        // Clear metrics
+        ['streamViewers','streamElapsed','metricViews','metricLikes'].forEach(function(id){
+            var el = document.getElementById(id);
+            if (el) el.textContent = '-';
+        });
+    }
+
+    // ── Real-time polling ────────────────────────────────────────
     (function pollState() {
-        fetch('/Stream/State')
-            .then(r => r.json())
-            .then(s => {
+        if (!activeSessionId) {
+            setTimeout(pollState, 5000);
+            return;
+        }
+        fetch('/Stream/State?sessionId=' + encodeURIComponent(activeSessionId))
+            .then(function(r){ return r.ok ? r.json() : null; })
+            .then(function(s){
+                if (!s) return;
                 try {
-                    if (s && s.isStreaming) {
-                        const fmt = secs => {
-                            const h = Math.floor(secs/3600).toString().padStart(2,'0');
-                            const m = Math.floor((secs%3600)/60).toString().padStart(2,'0');
-                            const sec = Math.floor(secs%60).toString().padStart(2,'0');
-                            return `${h}:${m}:${sec}`;
-                        };
+                    var fmt = function(secs) {
+                        var h = String(Math.floor(secs/3600)).padStart(2,'0');
+                        var m = String(Math.floor((secs%3600)/60)).padStart(2,'0');
+                        var sec = String(Math.floor(secs%60)).padStart(2,'0');
+                        return h+':'+m+':'+sec;
+                    };
+                    var viewers = s.viewers ?? (s.metrics && s.metrics.concurrentViewers);
+                    setText('streamViewers', viewers ?? '-');
+                    setText('streamElapsed', fmt(s.elapsedSeconds || 0));
+                    setText('metricViews', (s.metrics && s.metrics.viewCount) ?? '-');
+                    setText('metricLikes', (s.metrics && s.metrics.likeCount) ?? '-');
 
-                        const viewers = s.viewers ?? (s.metrics && (s.metrics.concurrentViewers || s.metrics.concurrentviewers || s.metrics.ConcurrentViewers));
-                        const viewCount = s.metrics && (s.metrics.viewCount || s.metrics.ViewCount);
-                        const likes = s.metrics && (s.metrics.likeCount || s.metrics.LikeCount);
-
-                        document.getElementById('streamViewers').textContent = viewers ?? '-';
-                        document.getElementById('streamElapsed').textContent = fmt(s.elapsedSeconds || 0);
-                        document.getElementById('streamTitle').textContent = s.title || '';
-                        document.getElementById('streamDescription').textContent = s.description || '';
-
-                        document.getElementById('metricViews').textContent = viewCount ?? '-';
-                        document.getElementById('metricConcurrent').textContent = viewers ?? '-';
-                        document.getElementById('metricLikes').textContent = likes ?? '-';
-
-                        // ffmpeg logs
-                        const fferr = s.ffmpegError || '';
-                        const btn = document.getElementById('showLogsBtnSmall');
-                        const logs = document.getElementById('ffmpegLogsSmall');
-                        if (fferr && fferr.length > 0) { btn.style.display = 'block'; btn.onclick = () => { logs.style.display = logs.style.display === 'none' ? 'block' : 'none'; logs.textContent = fferr; }; }
-                        else { if (btn) btn.style.display = 'none'; }
-
-                        // update preview src if changed
-                        const preview = document.getElementById('livePreview');
-                        if (preview && s.videoPath && preview.querySelector('source') && preview.querySelector('source').getAttribute('src') !== s.videoPath) {
-                            preview.querySelector('source').setAttribute('src', s.videoPath);
-                            preview.load();
-                        }
-
-                        // update small live badge if needed
-                        const liveBadge = document.querySelector('.badge-live');
-                        if (!liveBadge && s.isStreaming) {
-                            // nothing to do — badge rendered server-side when streaming
-                        }
-
-                        // push point to chart (if exists)
-                        if (window.viewsChart && typeof window.viewsChart.pushPoint === 'function') {
-                            window.viewsChart.pushPoint(viewers || 0);
-                        }
+                    // Update preview src
+                    var preview = document.getElementById('livePreview');
+                    var src = document.getElementById('previewSrc');
+                    if (preview && src && s.videoPath && src.getAttribute('src') !== s.videoPath) {
+                        src.setAttribute('src', s.videoPath);
+                        preview.load();
                     }
-                } catch (e) { console.error(e); }
+
+                    // FFmpeg logs
+                    var logsBtn = document.getElementById('showLogsBtnSmall');
+                    var logsEl  = document.getElementById('ffmpegLogsSmall');
+                    if (s.ffmpegError && s.ffmpegError.length > 0) {
+                        if (logsBtn) {
+                            logsBtn.style.display = 'block';
+                            logsBtn.onclick = function(){
+                                logsEl.style.display = logsEl.style.display === 'none' ? 'block' : 'none';
+                                logsEl.textContent = s.ffmpegError;
+                            };
+                        }
+                    } else if (logsBtn) {
+                        logsBtn.style.display = 'none';
+                    }
+
+                    // Push to chart
+                    if (window.viewsChartObj) {
+                        window.viewsChartObj.push(viewers || 0);
+                    }
+                } catch(e) { console.error(e); }
             })
-            .catch(()=>{})
-            .finally(()=> setTimeout(pollState, 3000));
+            .catch(function(){})
+            .finally(function(){ setTimeout(pollState, 4000); });
     })();
 
-    // simple chart implementation with pushPoint
+    function setText(id, val) {
+        var el = document.getElementById(id);
+        if (el) el.textContent = val;
+    }
+
+    // ── Chart ────────────────────────────────────────────────────
     (function initChart() {
-        const ctx = document.getElementById('viewsChart');
+        var ctx = document.getElementById('viewsChart');
         if (!ctx) return;
-        const chart = new Chart(ctx, {
+        var chart = new Chart(ctx, {
             type: 'line',
             data: {
-                labels: Array.from({length:20}, (_,i) => ''),
-                datasets: [{ label: 'Viewers', data: Array(20).fill(0), borderColor: '#4fd1c5', backgroundColor: 'rgba(79,209,197,0.15)', tension: 0.3 }]
+                labels: Array.from({length:24}, function(){ return ''; }),
+                datasets: [{
+                    label: 'Viewers',
+                    data: Array(24).fill(0),
+                    borderColor: '#4fd1c5',
+                    backgroundColor: 'rgba(79,209,197,0.12)',
+                    tension: 0.3,
+                    fill: true,
+                    pointRadius: 0
+                }]
             },
-            options: { responsive: true, plugins: { legend: { display: false } }, scales: { x: { display:false } } }
+            options: {
+                responsive: true,
+                plugins: { legend: { display: false } },
+                scales: {
+                    x: { display: false },
+                    y: { display: true, ticks: { color: 'rgba(255,255,255,0.35)', maxTicksLimit: 4 },
+                         grid: { color: 'rgba(255,255,255,0.04)' } }
+                },
+                animation: { duration: 200 }
+            }
         });
-
-        window.viewsChart = {
-            chart,
-            pushPoint: function(val) {
-                const ds = chart.data.datasets[0].data;
+        window.viewsChartObj = {
+            push: function(val) {
+                var ds = chart.data.datasets[0].data;
                 ds.push(val);
-                if (ds.length > 20) ds.shift();
+                if (ds.length > 24) ds.shift();
                 chart.update('none');
             }
         };
     })();
-
-    // logs toggle for main view
-    document.addEventListener('DOMContentLoaded', function(){
-        const btn = document.getElementById('showLogsBtn');
-        const logs = document.getElementById('ffmpegLogs');
-        if (btn) btn.addEventListener('click', () => { if (logs) logs.style.display = logs.style.display === 'none' ? 'block' : 'none'; });
-        const btnSmall = document.getElementById('showLogsBtnSmall');
-        const logsSmall = document.getElementById('ffmpegLogsSmall');
-        if (btnSmall) btnSmall.addEventListener('click', () => { if (logsSmall) logsSmall.style.display = logsSmall.style.display === 'none' ? 'block' : 'none'; });
-    });
 </script>
 }
